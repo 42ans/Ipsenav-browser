@@ -1,0 +1,258 @@
+# 13 · DSH 插件（第一版）交接简报
+
+> **写于 2026-12-01 19:55（上下文压缩前存档）。** 压缩后直接从本文开始做，不要再重开"用哪种登录方式 / 工具几个 / 插件还是 MCP"这些讨论。
+>
+> 一句话：把 Ipsenav 包成 **DSH Host 插件**，用 6 个 `ipsenav_*` 工具通过 `ipsenav serve` 的 stdio JSON-RPC 驱动；第一版**不做** Client UI，登录用工具分三步完成（begin → 用户登录 → commit）。
+
+## 1. 当前状态（2026-12-01，已复验）
+
+| 项 | 值 |
+|---|---|
+| 版本 | `0.17.0`（内置登录窗口 + D23 旧名移除） |
+| 测试 | **174/174 通过**（2026-12-01 复验：`node --test --test-concurrency=4`，152s；默认并发在这台机器上同时起十几个 Chrome 会偶发 launch/崩溃观察超时，单文件都绿） |
+| 自检 | **29/29**（隔离桌面无可见窗口、崩溃恢复 1825ms） |
+| 运行时 | pinned Chrome for Testing **157.0.8103.38**，`.ipsenav/cache/.../chrome.exe` |
+| 状态 | 0 个我们自己的 chrome 进程、0 个持久 profile、`profiles/temp` 空、`out/` 11 个文件 |
+| 工作区 | `<repo>`（无 Git） |
+
+### 两种登录入口（已完成，不要改扩展路径）
+
+1. **扩展导出**（不变）：`extensions/login-export` → `node src/cli.js login --profile work --file/stdin`。
+2. **内置窗口**：`node src/cli.js login --profile work --browser` → 可见临时 Chrome（`profiles/temp/run-*`，关闭即删）→ 用户登录 → 回车 → 只复制 cookie。
+   - RPC：`login.begin {profile, url?}` → `{loginId}`；`login.commit {loginId, replace?}`；`login.cancel {loginId}`。
+   - 无 cookie 时 `commit` 报错且**窗口保留**；成功才关窗。
+   - session cookie 导入时改成 **30 天后过期**（`sessionConverted` 计数），否则关浏览器就丢。
+   - 只导 cookie，不导 localStorage/IndexedDB，不读键盘输入，不存密码。
+
+### 关键文件
+
+| 文件 | 作用 |
+|---|---|
+| `src/login-browser.js` | 开可见临时窗口、`Storage.getCookies`、归一化/统计 |
+| `src/login-state.js` | 解析/归一化、session cookie 持久化、批量 `Storage.setCookies` + 回读验证 |
+| `src/cli.js` | `login` 两种入口（`--file/stdin` 与 `--browser`）、`doctor` |
+| `src/server.js` | JSON-RPC：`session.*`、`act`、`observe`、`extract`、`state`、`events`、`login.begin/commit/cancel` |
+| `src/sdk.js` | `IpsenavClient`（`loginBegin/loginCommit/loginCancel` 等） |
+| `test/login-browser.test.js` | 4 项：捕获→写入→关窗删目录、RPC 全链路、无 cookie 保留/取消、非交互拒绝 |
+| `docs/03-contract.md` | 登录态与 RPC 契约（"登录态导入（v0.16，内置窗口 v0.17）"） |
+| `docs/04-decisions.md` | D27（扩展导出）、D28（内置窗口）、D23（旧名已移除） |
+
+## 2. 用户已明确的需求
+
+- 登录态要两种方式：**浏览器插件**（保持不变）和**内置浏览器**（默认无痕）。
+- 内置浏览器由 **DSH 插件**提供：用户在这个浏览器里登录，然后**复制登录态**；**不是保存用户名/密码**。
+- 现在："先大致搭好 DSH 插件。"
+- 工具要按**回合制**设计；不要假设 LLM 能进实时回路（用户明确说过 LLM API 延迟/速度撑不了恐龙级实时操作）。
+- 工具面已在压缩前对齐过，见第 3 节；用户没有逐条拍板，但说了"先大致搭好"，所以按默认做，遇到必须二选一时选"最小可用 + 可回退"。
+
+## 3. 第一版范围与默认（照此做，不再问）
+
+| 决定 | 默认 | 理由 |
+|---|---|---|
+| 插件形态 | **Host-only bundle**（无 Client UI、无面板按钮） | 最小可用；UI 放第二版 |
+| 工具 | 6 个：`ipsenav_observe` / `ipsenav_act` / `ipsenav_extract` / `ipsenav_state` / `ipsenav_session` / `ipsenav_login` | 覆盖"看 / 动 / 抽 / 状态 / 会话 / 登录" |
+| 工具前缀 | `ipsenav_` | 避免和其他插件的 `browser_*` 撞名 |
+| 会话 | 插件进程内**一个** session，首次调用惰性 `session.open`；`ipsenav_session` 可 open/close/status | 简单；多 agent 并发留到下一版 |
+| profile | 默认 `work`；环境变量 `IPSENAV_DSH_PROFILE` 可覆盖；`ipsenav_session({action:"open", profile})` 可换 | 登录态要跨会话，一次性 profile 没意义 |
+| 仓库路径 | 默认 `<repo>`；环境变量 `IPSENAV_DSH_REPO` 覆盖 | 本机固定；将来可做 Config |
+| 浏览器模式 | 普通会话不传 mode → 默认隔离桌面（不可见）；登录窗口 `login.begin` 默认 visible | 不打扰用户；登录必须可见 |
+| 登录入口 | 只给工具（`begin/commit/cancel`），工具描述写明"仅当用户明确要求登录时调用" | 第一版没有 UI；UI 按钮放第二版 |
+| 观察默认 | `outline`（20 节点 / ≤6KB） | 省 token |
+| 结果返回 | JSON（截断过长文本）；不返回 cookie 值 | 与核心契约一致 |
+
+**不做（第一版）**：Client UI / 登录按钮 / 会话面板、图标面板（bundle 仍要有 locale + icon）、多 profile 并发、事件订阅工具、L3 帧流、localStorage 登录态。
+
+## 4. DSH 插件机制（已核实的事实）
+
+### 4.1 环境
+
+- 工作区 `<repo>`；DSH GUI `http://127.0.0.1:2026`；DSH 安装 checkout：`%USERPROFILE%\AppData\Local\npm-cache\_npx\<npx-hash>`。
+- `DSH_PROFILE` / `DSH_PROFILE_DIR` 在 profile 启动的 shell 中可见（PowerShell 用 `$env:DSH_PROFILE`）。
+- 本会话是 **danger-full-access**，审批弹窗关闭；`plugin_manager` 的 install 操作在本会话可直接执行（仍按工具要求带必要字段）。
+- DSH 文档 skill 路径：`%USERPROFILE%\AppData\Local\npm-cache\_npx\<npx-hash>\node_modules\@deepseek-ai\dsh-agent-preset\skills\dsh-doc`。
+  压缩后先 `skill` 加载 `dsh-doc`，再读 `references/host-plugin.md`、`references/plugin-development.md`、`references/user-actions.md`（第二版 UI 时）、`references/verification.md`。
+
+### 4.2 Bundle 结构（Host-only）
+
+```
+dsh/ipsenav-browser/
+  package.json          # name @local/ipsenav-browser, type module, dsh.bundle.patch
+  cordis.patch.yml      # - insert: [{ id: ipsenav-browser, name: '@local/ipsenav-browser', config: {} }]
+  index.js              # export const inject = ['tools']; export function apply(ctx) {...}
+  locale/en.json        # meta.title / meta.description
+  locale/zh.json
+  icon.svg              # 原创；≤256KiB；包内路径
+  README.md             # 详情页 fallback
+```
+
+`package.json` 要点：
+
+```json
+{
+  "name": "@local/ipsenav-browser",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "README.md"],
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}
+```
+
+### 4.3 Tool API（已从 live Service 读取）
+
+`ctx.tools.register(definition, options?)` 返回 disposer；`definition`：
+
+```js
+{
+  name, description,
+  parameters: <JSON Schema>,   // defineTool 接受简化的 property map
+  output: { schema: <JSON Schema>, render(args, value) => [{ type: 'text', text }] },
+  execute(args, exec) { ... },
+  timeoutMs?,
+}
+```
+
+用 `import { defineTool } from '@deepseek-ai/dsh-tools'`（该包已随 DSH 安装，bundle 不声明依赖）。
+`defineTool` 的简化 schema 规则（源码 `node_modules/@deepseek-ai/dsh-tools/lib/index.js` 第 100–283 行）：
+
+- 参数用一个 property map，每项 `{ type, description, required: true }`；
+- 数组项可用 `items: { type: 'json' }`（"json" 是作者侧任意 JSON 的写法）；
+- object 必须显式 `additionalProperties: true|false`；
+- 输出 schema 可用 `{ type: 'json' }`；`render` 返回 `[{ type: 'text', text }]`。
+
+**最可靠参考**：`node_modules/@deepseek-ai/dsh-tool-todo/src/index.ts`（`defineTool` + 参数 map + output.render 的完整例子）。
+
+### 4.4 安装与验证
+
+- 用 `plugin_manager action=install_bundle target=<绝对目录>` 安装；不要手写 profile 的 `package.json` / `cordis.patch.yml`，不要跑 pnpm。
+- 安装结果是 `application`（applied / restart-required …）与 `warnings`；只有 `applied` 才算 live。
+- 新工具在**新会话**里出现；用 `cordis_inspect_query` 的 Host `Tool.listTools` 检查（不需要审批），而不是猜。
+- 首次安装通常 HMR 生效；替换已安装包需要重启才加载新 JS。
+- 显示元数据（title/description/detail/icon）必须检查；Host-only 也有一条 inventory 记录。
+
+## 5. 实现步骤
+
+1. **建目录**：`<repo>\dsh\ipsenav-browser\`，按 4.2 写 package.json / patch / locale / icon / README。
+2. **写 index.js**：
+   - `const REPO = process.env.IPSENAV_DSH_REPO ?? '<repo>'`；
+   - `const PROFILE = process.env.IPSENAV_DSH_PROFILE ?? 'work'`；
+   - 一个零依赖 NDJSON RPC 客户端：`spawn(process.execPath, [path.join(REPO,'src','cli.js'),'serve'], { stdio: ['pipe','pipe','pipe'], windowsHide: true })`；
+     - `call(method, params)`：自增 id，写入一行 JSON，pending Map 等响应；
+     - stdout 按行 `JSON.parse`；`error.data.code` 抛成 `Error` 并带 `code`；
+     - 启动失败/退出时 reject 所有 pending；`stop()` 先 `shutdown` 再 kill；
+   - `ensureSession()`：无 sessionId 时 `session.open({ profile: PROFILE })`，存 id；`closeSession()` 调 `session.close` 并清空；
+   - 6 个工具（见第 6 节），全部在 `ctx.effect` 里注册并在 dispose 时 `rpc.stop()`。
+3. **语法检查**：`node --check index.js`；检查 locale JSON 与 package.json。
+4. **安装**：`plugin_manager install_bundle`；读 `application` / `warnings`。
+5. **验证**（第 7 节）；缺陷在同一插件里修。
+6. **可选第二版**：加 Client UI 登录按钮（读 `references/ui-plugin.md` + `user-actions.md`），把 `login.begin/commit` 做成面板按钮，而不是模型工具。
+
+## 6. 工具定义（第一版）
+
+所有工具描述都要短；只写用户可见行为与约束。
+
+| 工具 | 参数（简化） | 映射到 RPC | 说明 |
+|---|---|---|---|
+| `ipsenav_observe` | `level?`（outline/compact/focus/cursor/semantic）、`focus?`、`task?`、`limit?`、`offset?`、`depth?` | `observe {sessionId, ...}` | 默认 outline；结果原样返回 |
+| `ipsenav_act` | `steps`（array, required, `items:{type:'json'}`）、`stopOnError?`、`seed?` | `act {sessionId, steps, stopOnError, seed}` | `timeoutMs: 180000`；不要自动重试 |
+| `ipsenav_extract` | `mode`（fields/table/links/text）、`spec`（object/json）或平铺参数 | `extract {sessionId, ...}` | 确定性抽取 |
+| `ipsenav_state` | — | `state {sessionId}` | URL/标签/加载/错误 |
+| `ipsenav_session` | `action`（open/close/status）、`profile?` | `session.open/close/list` | open 可换 profile；status 返回当前 id/URL |
+| `ipsenav_login` | `action`（begin/commit/cancel）、`loginId?`、`replace?` | `login.begin/commit/cancel` | 描述必须写：**只在用户明确要求登录时调用**；会弹出一个可见浏览器窗口；提交后只复制 cookie |
+
+错误处理：RPC 错误 → `throw new Error('[CODE] message')`；工具结果里不要出现 cookie 值。
+
+`ipsenav_login` 的交互说明（写进 description）：
+- `begin` 打开窗口并返回 `loginId`，提示用户"在窗口里登录，完成后告诉我"；
+- `commit` 才复制并关窗；没有 cookie 会报错且窗口保留；
+- `cancel` 放弃。
+
+## 7. 验证清单
+
+- [ ] `plugin_manager install_bundle` 返回 `application: applied`，无 blocking warning。
+- [ ] `cordis_inspect_query` Host `Tool.listTools` 能看到 6 个 `ipsenav_*`；新会话里同样可见。
+- [ ] `ipsenav_state` 打开会话（隔离桌面，无可见窗口），返回 URL；`ipsenav_act` navigate `https://example.com` 成功；`ipsenav_observe` 有节点；`ipsenav_extract` 有文本。
+- [ ] `ipsenav_session close` 后再次 state 会重新打开；插件 dispose/kill 后不留 chrome 进程。
+- [ ] 登录：用户在场时 `begin` 弹出可见窗口；用户在真实站点登录后 `commit` 返回 `verified > 0`；随后 `observe` 该站点是已登录状态；`cancel` 路径关窗不写 profile。
+- [ ] 显示：Plugin Manager 里 title/description/icon 正确（无浏览器控制时至少检查安装资源，并说明渲染未验证）。
+- [ ] 清理：关掉会话与窗口；`doctor` 仍 0 profile / 0 我们自己的 chrome。
+
+## 8. 风险与坑
+
+| 风险 | 处理 |
+|---|---|
+| `defineTool` schema 编译严格 | 用官方简化写法；数组项 `{type:'json'}`；object 明确 `additionalProperties` |
+| 工具名冲突 | 统一 `ipsenav_` 前缀；注册失败会直接报错 |
+| 单 session + 用户/CLI 同时用同一 profile | `PROFILE_BUSY` 会返回给工具；提示用户关掉另一个会话；不要静默换 profile |
+| 插件进程里 spawn 子进程的环境 | 用 `process.execPath`；`cwd` 设为 REPO；继承 env（`IPSENAV_HOME` 默认包根 `.ipsenav`） |
+| 登录窗口误弹 | `ipsenav_login` description 明确"仅用户要求"；第一版没有 UI 自动触发 |
+| 安装后不生效 | 看 `application`；替换已安装包需重启；首装 HMR 一般生效 |
+| 权限 | 本会话 danger-full-access；若 install 被拒，改用 Plugins > Add plugin 让用户装 |
+| 浏览器崩溃 | 插件 RPC 的 `act` 会返回 `SESSION_LOST`；不要自动重发 |
+
+## 9. 参考位置
+
+- DSH 文档：`...\dsh-agent-preset\skills\dsh-doc\references\host-plugin.md`、`plugin-development.md`、`tool-design.md`、`user-actions.md`、`verification.md`
+- 工具范例：`...\node_modules\@deepseek-ai\dsh-tool-todo\src\index.ts`
+- 工具服务契约：`cordis_inspect_query` Host/Service/listService `{"service":"tools"}`
+- Ipsenav 契约：`docs/03-contract.md`；登录决策：`docs/04-decisions.md` D27/D28
+- 版本与实测：`docs/mvp.md`；状态与禁令：`docs/07-handoff.md`
+
+## 10. 压缩后第一步
+
+1. 读本文 + `docs/03-contract.md` 的登录/会话两节（不要重读全部历史）。
+2. 加载 `dsh-doc` skill；按 4.2 建 bundle。
+3. 先让 `ipsenav_state` 一个工具跑通（证明 spawn + RPC + 注册 + 安装链路），再补齐其余 5 个。
+4. 安装后在新会话验证；把结果写回 `docs/07-handoff.md` 与 `docs/mvp.md`（DSH 适配器从"未开始"改为"第一版 Host-only"）。
+
+> 注：第一版**没有** Client UI；"登录按钮"是第二版的事。第一版登录靠 `ipsenav_login` 三步；用户明确要求登录时才调用。
+
+## 11. 实施记录（2026-12-01，第一版已落地）
+
+### 产物
+
+`dsh/ipsenav-browser/`：`package.json`（`@local/ipsenav-browser` 0.1.0，`dsh.bundle.patch`）、`cordis.patch.yml`（insert `ipsenav-browser` 行）、`index.js`（零依赖，约 620 行）、`locale/en.json` + `locale/zh.json`、`icon.svg`（原创：窗口 + 指针）、`README.md`（Plugin Manager 详情页 fallback）。
+
+安装：`plugin_manager install_bundle target=<repo>\dsh\ipsenav-browser` → `application: applied`，`warnings: []`。profile `web` 里登记为 `link:<repo>/dsh/ipsenav-browser`。
+
+### 与方案的两处偏离
+
+1. **不能用 `defineTool`**：插件以"链接的工作区目录"安装，裸导入 `@deepseek-ai/dsh-tools` 在 Node ESM 下解析不到（实测 `ERR_MODULE_NOT_FOUND`，install 报 `failed to import`）。改为直接写原始 `ToolDefinition`（`{name, description, parameters, output:{schema, render}, execute, timeoutMs}`），`parameters` 用受支持的 JSON Schema 子集。代价：没有 `defineTool` 的自动参数校验，所以在 `ipsenav_act` 里手工校验 `steps` 非空数组。
+2. **`ipsenav_observe` 多了一个 `saveTo`**：把 `thumb`/`region` 截图写盘并只回路径，避免 base64 进上下文；本轮就是用它把图标渲染截图读出来看的。
+
+### 已实测（真实调用，非推断）
+
+| 项 | 结果 |
+|---|---|
+| 注册 | `cordis_inspect_query` Host/`Tool.listTools` 里 6 个 `ipsenav_*` 全部可见，描述为最新版 |
+| `ipsenav_state` | 首次调用惰性开会话：`mode: isolated`（不可见）、profile `work` 持久；再次调用复用同一会话 |
+| `ipsenav_act` | 导航 `fixtures/form.html`；`fill`（selector 写法）填入邮箱/密码；`click` 提交；返回逐步 checkpoint 与 timing（3 步 7.99s，拟人输入） |
+| `ipsenav_observe` | `outline` 11 节点、`compact` 5 个可交互元素、`thumb` + `saveTo` 落盘 JPEG 800×500 |
+| `ipsenav_extract` | `text` 拿到 `已提交：dsh@example.com`（提交确实生效） |
+| `ipsenav_login` | `begin` → visible 窗口（pinned 157.0.8103.38）；无 cookie 时 `commit` 报 `[INVALID_ARGUMENT]` 且窗口保留；`cancel` → `{cancelled:true}`，窗口与临时 profile 都清掉 |
+| 真实站点登录态（2026-12-01） | www.42ans.com：用户在窗口里登录 → `commit` 导入 2 条 cookie（`verified 2`、`sessionConverted 1`）→ 新会话打开该站即为登录态（右上角用户菜单显示账号） |
+| 卸载清理 | `remove_bundle` 后插件 dispose 触发 `shutdown`：我们自己的 chrome 进程 0、`serve` 子进程 0 |
+| 图标 | 临时页里 36/64/128px、浅色与深色背景截图确认能解码、无裁切；**Plugin Manager 行内渲染未验证**（GUI 需要 `dsh web` 打印的带 token 的 URL，普通 `http://127.0.0.1:2026` 只回 "authentication required"） |
+
+### 未验证 / 已知限制
+
+- Client UI（面板、登录按钮）：第一版没有。
+- **测试版横幅**：登录窗口原来带 CfT 的"仅适用于自动测试"横幅；已在 `HEADED_FLAGS` 加 `--disable-infobars` 修掉（D29，157 实测有效）。改完核心后必须让 `serve` 子进程重启（卸载重装插件），旧进程会用旧模块。
+- `ipsenav_act` 的步骤是**扁平**的（`{op:"click", selector:"#submit"}`），不是 `{target:{...}}`；描述里已写明。第一次按 `target` 写会误把 `text` 当定位文本（实测报 `TARGET_NOT_FOUND`）。
+- Ipsenav RPC 逐条串行：`act` 跑着时其它 Ipsenav 工具排队。
+- 同一 profile 单进程占用；`PROFILE_BUSY` 原样返回。
+- **可见窗口**：`ipsenav_login begin` 会在操作者桌面弹窗。验证时未经提醒弹过一次，用户当场要求不要打扰；`docs/07-handoff.md` 已把"用户没要求时不弹窗"写进禁令。
+- 站点登录态不一定全在 cookie：只复制 cookie、不复制 localStorage/IndexedDB；纯 JWT（存在 localStorage）的站点可能仍需重新登录（42ans.com 实测 cookie 足够）。
+
+### 下一步（第二版）
+
+1. Client UI：Plugins 详情/会话面板里放"登录"按钮（读 `references/ui-plugin.md` + `user-actions.md`），把 `begin/commit` 做成用户动作而不是模型工具；
+2. 多会话 / 多 profile 并发；
+3. 更多站点验收：42ans.com 已通过（cookie 足够）；补几个纯 JWT / localStorage 登录的站点，确认"只复制 cookie"的边界并如实告诉用户；
+4. 可选：把 `defineTool` 依赖换成在 profile 里声明 `peerDependencies` 后做 schema 编译期校验（当前手写 schema 已够用）。
+

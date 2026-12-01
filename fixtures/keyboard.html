@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>键盘与 IME</title>
+<style>
+  body { font: 16px/1.5 sans-serif; margin: 40px; }
+  input, textarea { width: 480px; padding: 8px; font-size: 16px; }
+</style>
+</head>
+<body>
+  <h1>键盘与 IME</h1>
+  <p><input id="text" placeholder="在这里输入" autocomplete="off"></p>
+  <p><textarea id="area" rows="4" placeholder="多行输入"></textarea></p>
+  <pre id="log"></pre>
+  <script>
+    window.__events = [];
+    window.__reset = () => { window.__events = []; document.getElementById('text').value = ''; document.getElementById('area').value = ''; document.getElementById('log').textContent = ''; };
+    const target = document.getElementById('text');
+    const record = (event) => {
+      window.__events.push({
+        type: event.type,
+        key: event.key,
+        code: event.code,
+        location: event.location,
+        repeat: event.repeat,
+        isComposing: event.isComposing,
+        ctrlKey: event.ctrlKey,
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+        metaKey: event.metaKey,
+        inputType: event.inputType ?? null,
+        data: event.data ?? null,
+        value: target.value,
+      });
+      document.getElementById('log').textContent = JSON.stringify(window.__events.slice(-8), null, 1);
+    };
+    for (const type of ['keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'compositionstart', 'compositionupdate', 'compositionend']) {
+      target.addEventListener(type, record);
+    }
+  </script>
+</body>
+</html>

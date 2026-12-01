@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Ipsenav Hello",
+  "version": "1.0.0",
+  "description": "Ipsenav 扩展加载测试用：content script 打标记，service worker 常驻。",
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "background": {
+    "service_worker": "sw.js"
+  }
+}

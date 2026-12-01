@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<title>指纹探针</title>
+<style>
+  body { font: 14px/1.6 system-ui, sans-serif; margin: 24px; }
+  code { background: #f3f3f3; padding: 1px 4px; }
+</style>
+<h1>指纹探针</h1>
+<p>只做测量，不在这里下结论。由 <code>scripts/fingerprint-audit.js</code> 调用。</p>
+<script>
+(() => {
+  const FONTS = ['Microsoft YaHei', 'Segoe UI', 'Arial', 'SimSun', 'Times New Roman', 'Consolas'];
+
+  function hasFont(family) {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    const text = 'mmmmmmmmmmlli';
+    const bases = ['monospace', 'serif', 'sans-serif'];
+    const widths = {};
+    for (const base of bases) {
+      ctx.font = `72px ${base}`;
+      widths[base] = ctx.measureText(text).width;
+    }
+    return bases.some((base) => {
+      ctx.font = `72px "${family}", ${base}`;
+      return Math.abs(ctx.measureText(text).width - widths[base]) > 0.5;
+    });
+  }
+
+  function webgl() {
+    try {
+      const canvas = document.createElement('canvas');
+      const gl = canvas.getContext('webgl');
+      if (!gl) return { ok: false };
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      return {
+        ok: true,
+        vendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : null,
+        renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null,
+        version: gl.getParameter(gl.VERSION),
+      };
+    } catch (error) {
+      return { ok: false, error: String(error) };
+    }
+  }
+
+  /** A 类：环境痕迹。全部是页面直接读得到的值。 */
+  window.__env = () => ({
+    ua: navigator.userAgent,
+    appVersion: navigator.appVersion,
+    brands: navigator.userAgentData ? navigator.userAgentData.brands : null,
+    mobile: navigator.userAgentData ? navigator.userAgentData.mobile : null,
+    platform: navigator.platform,
+    vendor: navigator.vendor,
+    webdriver: navigator.webdriver,
+    languages: [...navigator.languages],
+    language: navigator.language,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    plugins: [...navigator.plugins].map((plugin) => plugin.name),
+    mimeTypes: navigator.mimeTypes.length,
+    pdfViewerEnabled: navigator.pdfViewerEnabled,
+    cookieEnabled: navigator.cookieEnabled,
+    hardwareConcurrency: navigator.hardwareConcurrency,
+    deviceMemory: navigator.deviceMemory ?? null,
+    maxTouchPoints: navigator.maxTouchPoints,
+    connection: navigator.connection
+      ? {
+          effectiveType: navigator.connection.effectiveType,
+          rtt: navigator.connection.rtt,
+          downlink: navigator.connection.downlink,
+          saveData: navigator.connection.saveData,
+        }
+      : null,
+    chromeKeys: typeof window.chrome === 'object' && window.chrome !== null ? Object.keys(window.chrome) : null,
+    notification: typeof Notification === 'undefined' ? null : Notification.permission,
+    screen: {
+      w: screen.width,
+      h: screen.height,
+      aw: screen.availWidth,
+      ah: screen.availHeight,
+      colorDepth: screen.colorDepth,
+      pixelDepth: screen.pixelDepth,
+      orientation: screen.orientation?.type ?? null,
+    },
+    window: {
+      iw: innerWidth,
+      ih: innerHeight,
+      ow: outerWidth,
+      oh: outerHeight,
+      sx: screenX,
+      sy: screenY,
+      dpr: devicePixelRatio,
+    },
+    focus: document.hasFocus(),
+    visibility: document.visibilityState,
+    fonts: Object.fromEntries(FONTS.map((font) => [font, hasFont(font)])),
+    webgl: webgl(),
+  });
+
+  /** C 类：CDP 附着后才会出现的副作用。 */
+  window.__cdp = async () => {
+    const out = { stackGetterHits: 0, debuggerMs: null };
+
+    // 1) 控制台探查：DevTools / CDP 序列化 Error 参数时会访问 stack getter。
+    window.__stackHits = 0;
+    const error = new Error('probe');
+    Object.defineProperty(error, 'stack', {
+      get() {
+        window.__stackHits += 1;
+        return 'probe-stack';
+      },
+      configurable: true,
+    });
+    console.log('ipsenav-cdp-probe', error);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    out.stackGetterHits = window.__stackHits;
+
+    // 2) Debugger 域若开启，debugger 语句会真的暂停。
+    const started = performance.now();
+    debugger;
+    out.debuggerMs = Math.round((performance.now() - started) * 1000) / 1000;
+
+    return out;
+  };
+
+  /** B 类：输入层事件在页面这一侧可见的全部属性。 */
+  window.__input = () => {
+    const events = window.__ipsenavInput ?? [];
+    const moves = events.filter((event) => event.type === 'pointermove');
+    const withCoalesced = moves.filter((event) => event.coalesced > 0).length;
+    return {
+      count: events.length,
+      trusted: events.filter((event) => event.isTrusted).length,
+      moves: moves.length,
+      movesWithCoalesced: withCoalesced,
+      coalescedMax: moves.reduce((max, event) => Math.max(max, event.coalesced), 0),
+      rawUpdates: events.filter((event) => event.type === 'pointerrawupdate').length,
+      pointerType: moves[0]?.pointerType ?? null,
+      pressure: moves[0]?.pressure ?? null,
+      sourceCapabilities: moves[0] ? moves[0].hasSourceCapabilities : null,
+      screenDelta: moves.length
+        ? Math.round((moves.at(-1).screenX - moves[0].screenX) * 1000) / 1000
+        : null,
+      clientDelta: moves.length
+        ? Math.round((moves.at(-1).clientX - moves[0].clientX) * 1000) / 1000
+        : null,
+    };
+  };
+
+  window.__ipsenavInput = [];
+  for (const type of ['pointerrawupdate', 'pointermove', 'pointerdown', 'pointerup']) {
+    addEventListener(
+      type,
+      (event) => {
+        window.__ipsenavInput.push({
+          type,
+          isTrusted: event.isTrusted,
+          clientX: event.clientX,
+          screenX: event.screenX,
+          pointerType: event.pointerType,
+          pressure: event.pressure,
+          hasSourceCapabilities: 'sourceCapabilities' in event,
+          coalesced: typeof event.getCoalescedEvents === 'function' ? event.getCoalescedEvents().length : -1,
+        });
+      },
+      { capture: true, passive: true },
+    );
+  }
+})();
+</script>

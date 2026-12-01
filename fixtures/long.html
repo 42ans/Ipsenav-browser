@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ipsenav Long Page</title>
+    <style>
+      html, body { margin: 0; background: #0d1117; color: #e6edf3; font: 15px/1.6 system-ui, sans-serif; }
+      body { counter-reset: section; }
+      .band { height: 320px; padding: 24px; box-sizing: border-box; border-bottom: 1px solid #21262d; }
+      .band:nth-child(odd) { background: #0d1117; }
+      .band:nth-child(even) { background: #11161d; }
+      .band h2 { margin: 0 0 8px; font-size: 18px; color: #2f81f7; }
+      .band a { display: inline-block; margin-top: 8px; color: #58a6ff; }
+      #top { position: fixed; right: 16px; bottom: 16px; padding: 8px 12px; border-radius: 8px; background: #1f6feb; }
+    </style>
+  </head>
+  <body>
+    <script>
+      // 40 个区块，每块有标题、链接与一个按钮：共 120 个可交互节点，足以触发快照裁剪。
+      const colors = ['#238636', '#1f6feb', '#f0883e', '#a371f7', '#db6d28'];
+      for (let i = 1; i <= 40; i += 1) {
+        const band = document.createElement('section');
+        band.className = 'band';
+        band.innerHTML = `
+          <h2>第 ${i} 段 · Section ${i}</h2>
+          <p>这是一段用于验证滚动、视觉层与快照裁剪的正文。ScrollY = <span data-y="${i}">?</span></p>
+          <a href="#section-${i}">跳到第 ${i} 段</a>
+          <button onclick="this.dataset.clicked='1'">按钮 ${i}</button>
+        `;
+        band.id = `section-${i}`;
+        band.querySelector('a').style.color = colors[i % colors.length];
+        document.body.appendChild(band);
+      }
+      const topLink = document.createElement('a');
+      topLink.id = 'top';
+      topLink.href = '#';
+      topLink.textContent = '回到顶部';
+      document.body.appendChild(topLink);
+      window.__height = document.documentElement.scrollHeight;
+    </script>
+  </body>
+</html>

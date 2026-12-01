@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ipsenav Upload</title>
+    <style>
+      body { font: 15px/1.6 system-ui, sans-serif; padding: 32px; }
+      #name { margin-top: 12px; color: #1a7f37; }
+    </style>
+  </head>
+  <body>
+    <h1>上传测试</h1>
+    <label for="file">选择文件</label>
+    <input id="file" name="file" type="file" />
+    <div id="name" role="status"></div>
+    <script>
+      const input = document.getElementById('file');
+      input.addEventListener('change', () => {
+        document.getElementById('name').textContent = input.files?.[0]?.name ?? '';
+        window.__uploaded = input.files?.[0]?.name ?? null;
+      });
+    </script>
+  </body>
+</html>

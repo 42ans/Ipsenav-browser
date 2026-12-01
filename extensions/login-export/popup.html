@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Ipsenav 登录态导出</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      width: 340px;
+      margin: 0;
+      padding: 14px 16px 16px;
+      font: 13px/1.55 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    h1 { margin: 0 0 6px; font-size: 15px; }
+    p { margin: 8px 0; }
+    .muted { color: #6b7280; }
+    .warn { color: #b45309; }
+    #count { font-weight: 600; }
+    .row { display: flex; gap: 8px; margin-top: 12px; }
+    button {
+      flex: 1;
+      padding: 7px 10px;
+      font: inherit;
+      border-radius: 6px;
+      border: 1px solid #d1d5db;
+      background: #f9fafb;
+      color: inherit;
+      cursor: pointer;
+    }
+    button.primary { border-color: #2563eb; background: #2563eb; color: #fff; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.4em; margin-top: 10px; font-size: 12px; }
+    code { font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>Ipsenav 登录态导出</h1>
+  <p>当前浏览器里有 <span id="count">…</span> 个 cookie（<span id="sites">…</span> 个站点）。</p>
+  <p class="muted">只导出 cookie，不读密码、不读页面内容。导出后在本机运行
+    <code>ipsenav login --profile &lt;名字&gt;</code> 导入，之后这个 profile 就是已登录状态。</p>
+  <p class="warn">导出内容就是登录凭证：导入后删掉文件/清空剪贴板，不要贴到聊天里。</p>
+  <div class="row">
+    <button id="copy" class="primary" disabled>复制 JSON</button>
+    <button id="save" disabled>保存为文件</button>
+  </div>
+  <div id="status"></div>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

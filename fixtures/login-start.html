@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ipsenav 登录窗口</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0d1117; color: #e6edf3; font: 15px/1.6 system-ui, sans-serif; }
+      main { max-width: 720px; margin: 64px auto; padding: 0 24px; }
+      h1 { font-size: 20px; margin: 0 0 8px; }
+      p { color: #8b949e; margin: 12px 0; }
+      ol { padding-left: 22px; margin: 16px 0; }
+      li { margin: 6px 0; }
+      code { background: #161b22; border: 1px solid #30363d; border-radius: 4px; padding: 1px 5px; }
+      .note { border-left: 3px solid #2f81f7; padding: 8px 14px; background: #10161f; color: #c9d1d9; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>这是 Ipsenav 的登录窗口</h1>
+      <p>它由 Ipsenav 自己启动、使用临时 profile（关闭即删），不是你的日常 Chrome。</p>
+      <ol>
+        <li>在地址栏输入要登录的网站，正常完成登录（密码只输入给网站）。</li>
+        <li>登录完成后，回到启动它的终端，按回车。</li>
+        <li>Ipsenav 读取这个窗口里的 cookie，写进你指定的持久 profile。</li>
+      </ol>
+      <p class="note">
+        只复制登录态（cookie），<strong>不保存用户名和密码</strong>，不复制浏览历史；窗口关闭后临时数据即删除。
+      </p>
+      <p>现在可以直接在这个地址栏里输入网址。</p>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,174 @@
+# 07 · 交接说明
+
+> 本文档回答：下个接手的 LLM 该读什么、先做什么、别做什么。
+
+## 你接手的是什么
+
+**Ipsenav：给 LLM 的人类等价浏览器 I/O 层。**
+
+当前状态：**MVP 可运行（v0.17.0，零依赖）**。`src/` 是可执行实现，`docs/` 仍在描述长期方向；两者不一致时，先看 [mvp.md](mvp.md) 的实测，再谈设计。
+
+> v0.17.0：**内置登录窗口 + 旧名清理**——`ipsenav login --profile <name> --browser` 打开一个我们自己的可见临时浏览器（`profiles/temp/run-*`，关闭即删），用户在里面登录后回车，CDP 读 cookie 写进持久 profile；RPC `login.begin/commit/cancel` 供宿主做"登录按钮 + 完成按钮"。只复制 cookie，不保存用户名/密码、不复制历史；session cookie 导入时改成 30 天过期（否则关浏览器就丢）。扩展导出入口（D27）不变。同时 D23 旧名兼容层按计划移除：旧 env 前缀 / 旧 bin / 旧类名 / 旧状态目录 / 旧锁都不再识别，运行时旧名 0 处。测试 **173 项**（新增 4 项 login-browser，identity 8→4）。见 D28。
+
+> v0.16.0：**登录态导入**——用户日常 Chrome 装一次 MV3 扩展 `extensions/login-export`，点一下导出 `chrome.cookies`；`ipsenav login --profile <name>` 把 cookie 写进我们自己的持久 profile，AI 不需要密码，也不 attach 用户窗口。测试 **173 项**（新增 6 项：Chrome 加载扩展导出再导入（pinned CfT）、页面收到 cookie、跨重启保留、`--replace`、CLI 删源文件、解析/上限）。为什么不能复制 profile / 不能 attach：Chrome 127+ v20 App-Bound Encryption（实测 503 条 → 0 条可读）+ Chrome 136+ 默认 profile 禁调试端口，见 D27。旧名兼容层已在 0.17.0 移除（D23）。
+
+> v0.15.0：**三批缝合**（[11-landscape.md](11-landscape.md) 第 10 节）——(1) 拟人：`human.js` 长距离过冲 + 小修正、步进非均匀，`actions.js` 按计划时间轴发送；`trace-report` 的 `dt` 离散度 **0.17 → 0.55**。(2) 契约：`extract`（fields/table/links/text，隔离世界、确定性、不接模型）+ `observe({level:"compact"})`（≤60 交互节点）。(3) 身份：`vault` 凭据库（DPAPI `CurrentUser`，`<state>/vault.json`，与 profile 分离）+ `fill({secret})`。测试 **167 项**。详见 [mvp.md](mvp.md)、[03-contract.md](03-contract.md) 与 D24/D25/D26。
+
+> v0.14.0：**改名 Ipsenav**——包名、命令、环境变量前缀、状态目录、锁文件、隔离世界名、桌面名前缀统一为 `ipsenav`；旧名兼容一版（环境变量旧前缀、旧 bin、错误/客户端类别名、旧状态目录与锁），**已于 0.17.0 移除**（D23，原定 0.15.0，两次顺延）。工作区目录物理改名到 `<repo>` 后复验：`doctor` 显示新 workspace、state `.ipsenav`、pinned 157.0.8103.38 且 chrome 在 `.ipsenav\cache` 下；测试 **151/151**（约 114s；首轮 1 次 CDP 瞬断，复跑全绿）；`self-check` **29/29**；`observe example.com` 8 节点 / 2,478B。旧名残留 43 处 / 10 个文件（0.17.0 已清零）。详见 [mvp.md](mvp.md) 与 D23。
+
+> v0.13.0：**会话自愈**——浏览器进程被杀/崩溃后，下一次 `act`/`observe`/`state` 自动在同一 profile 上重启并回到中断前 URL；`act` 返回 `SESSION_LOST` + `executed:0`，**绝不重放步骤**。`recover:false` 可关，RPC `session.recover` 可显式恢复；失败后禁用自动恢复，避免反复起浏览器。只恢复活跃标签；会话级 cookie、表单、滚动/历史、下载与对话框不恢复。新增 9 个恢复用例（143 个测试），`self-check` 增加杀进程恢复演练（29 项）。见 [03-contract.md](03-contract.md) 与 D22。
+
+> v0.12.0：**持久 profile**——`--profile <name>` / `Session.open({profile})` 把会话落到 `<state>/profiles/<name>/` 并跨会话保留登录态与扩展数据（扩展本身仍需每次加载）；不给名字仍是 `<state>/profiles/temp/run-*`，关闭即删。同名并发报 `PROFILE_BUSY`，死进程的锁自动接管；`profile list/rm`、`doctor`、`cleanup`（只清临时、不碰登录态）配套。顺带修掉"清理按 10 分钟一刀切会删持久目录"和"持久目录残留 `DevToolsActivePort` 会连旧端口"两个坑。详见 [03-contract.md](03-contract.md) 与 D21。默认行为**没有**改变；测试 134 个（新增 10 个 profile 用例）。
+
+> v0.11.1：真实站点验证与两处导航/输入修复。本机公网可达（`example.com` 0.9s、`github.com` 5.4s、saucedemo 5.0s、chinanews 0.4s），`wikipedia.org`/`news.ycombinator.com`/`clients2.google.com` 属被阻断站点。saucedemo 登录 4 步 14.2s；chinanews 首页 `outline` 933 节点 3.3KB 4.4s。修掉：导航早失败时加载定时器不取消（进程白等 20s + 未处理拒绝堆栈）、`fill` 不认 `value` 别名（静默输入 0 字符）。测试 124 个。**不要再写"公网不可达"**，准确说法是"部分境外站点被阻断"。实测用的 API key 已由所有者删除（作废），文档只留占位符。
+
+> v0.10.0：观察 v2（默认 `outline` 地图 + `focus` 全页检索 + `cursor` 分页 + `semantic` 兼容档）与 OCR（Windows 本地 WinRT / 外部命令兜底 / `ocrMatches` 可点击 ref）；默认路径不接模型。详见 [03-contract.md](03-contract.md) 与 D18/D19。
+>
+> v0.11.0：新增 **LLM observe（`level:"brief"`）**——确定性召回（关键词/IDF + OCR + 正文摘录）把证据压到 ≤8KB，模型只写自由文本摘要/分析；可点击的 `e*`/`o*` 由代码登记，不解析模型输出。默认不启用，需 `IPSENAV_LLM_*`；未配置 key 报 `UNSUPPORTED`。详见 [10-observer.md](10-observer.md) 与 D20。
+
+> v0.9.0：开发者脚本（隔离世界/预注入/`script.*`）与扩展（目录/zip/crx/Web Store ID；启动时加载为主，`extensionRuntime` 可运行时安装/卸载）；详见 [09-extensions.md](09-extensions.md) 与 D16/D17。扩展默认不装、不做签名校验、只进一次性 profile。
+
+> v0.8.0：输入只走 CDP，补齐键盘三段式、IME、指针参数、双击/三击、HTML5 投放、iframe、焦点；新增目标解析（selector/文本/角色）与 `locate`/`moveTo`/`clickAndWait`/`runUntil`/`waitForStable`。T1/T2/T3 正式否决（D14）。>
+> v0.7.0：默认启动路径从 headless 换成**隔离桌面**——Chrome 有头跑在 Windows 非输入桌面上，窗口真实但不在操作者屏幕里。`--headless` 是无头兜底，`--headed` 才会弹窗。不要恢复"默认 headless"，也不要去改 Chromium 二进制，见 [04-decisions.md](04-decisions.md) D13。
+
+> v0.6.1：默认关掉 `OmniboxEverywhere`（否则通知区/开始菜单会留痕），并给 `cleanup`/`self-check` 加了对应处理。不要把它重新打开，见 D12。
+
+## 阅读顺序
+
+```
+README.md
+  → 07-handoff.md（本文，先看进度与禁令）
+  → 01-goal.md（要达成什么）
+  → 02-architecture.md（怎么搭）
+  → 03-contract.md（对外契约，最重要）
+  → 04-decisions.md（别重开已否决的路）
+  → 05-risks.md（先验证什么）
+  → 06-roadmap.md（分几步）
+  → 08-fingerprint.md（残余指纹与"要不要 T1"的结论）
+```
+
+## 当前进度
+
+| 阶段 | 状态 |
+|---|---|
+| P0 验证 | 部分：V2（观察预算）有实测；V3 已完整审计（输入层 0 告警，v0.7 隔离桌面把环境类也清零，结论：不需要 T1，见 [08-fingerprint.md](08-fingerprint.md)）；V1/V4/V5 未跑（需要 Linux 环境） |
+| P1 最小闭环 | 完成（Windows 路线）：固定版本 Chromium 可自下载安装，默认在隔离桌面上有头启动，CDP 链路已通；Xvfb + XTest 未做 |
+| P2 契约实现 | 基本完成：`act`/`observe`/`extract`/`state` + 增量、遮挡、多标签、对话框、上传下载、历史、视口、拖拽（指针式 + HTML5 投放）、iframe、视觉层 L1/L2、事件订阅、目标解析与高阶工具、开发者脚本、扩展加载、**观察 v2（outline/focus/cursor）与 OCR**、**LLM brief（自由文本）**、**持久 profile（v0.12）**、**崩溃自愈（v0.13）**、**extract 与 compact（v0.15）**、**登录态导入（v0.16）**、**内置登录窗口（v0.17）**；L3 帧流未做 |
+| P3 拟人层 | 部分：轨迹与时序已可量化，滚动惯性已做；v0.8 补齐键盘/IME/指针细节；v0.15 补了过冲/修正与非均匀步进（`dt` 离散度 0.55）；**真人对照基线仍未采集**（`trace-report.js --human 20`） |
+| P4 宿主集成 | **第一版 Host-only 插件已落地**：`dsh/ipsenav-browser/`（`@local/ipsenav-browser` v0.1.0，6 个 `ipsenav_*` 工具），已装进 profile；`state`/`observe`/`act`/`extract`/`session` 与真实站点（42ans.com）登录态转移均实测通过；Client UI / 登录按钮未做 |
+| P5 人头通道 | 未开始（隔离桌面已具备"切到 visible 就能接管"的基础） |
+
+实现与实测见 [mvp.md](mvp.md)；痕迹体检见 [mvp.md](mvp.md) 第 6 节。
+
+## 第一件事
+
+> **2026-12-01 所有者调整了顺序：先搭 DSH 插件第一版**（见 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md)）；真人基线与游戏验收顺延到插件之后，仍然一次都没跑。
+>
+> **2026-12-01：插件第一版已落地并装上**（`dsh/ipsenav-browser/`，Host-only，6 个工具）。实测：`state` / `observe` / `act`（导航 + 填表 + 提交）/ `extract` / `session` / `login begin→commit→cancel`；**真实站点登录态转移已跑通**（www.42ans.com：导入 2 条 cookie，新会话即为登录态）。登录窗口的 CfT "测试版"横幅已用 `--disable-infobars` 关掉（D29；注意改核心后旧 `serve` 子进程不会自动换模块，要重装插件）。测试 **174 项全绿**（`--test-concurrency=4`，152s；默认并发同时起十几个 Chrome 会偶发 launch 超时）。**弹可见窗口必须先得到用户明确同意**——验证时未经提醒弹过一次，用户明确要求不要再打扰。
+
+**v0.17 之后，优先级仍是"验收"而不是"再加原语"：** 拟人、抽取、凭据、登录态（两种入口）已落地，但 01-goal 的验收基准（恐龙 30 秒 + 与人类不可区分）一次都没跑过。登录态只是让"真实站点验收"这条路更容易走（不用每次手登），不改变验收次序。下一步：
+
+1. **真人基线**——`scripts/trace-report.js --human 20` 采一段真人操作，把 `dt` 分布 / 移动密度 / 停顿时长与 T0 做统计对照；这是 P3 退出条件唯一缺的一手数据；
+2. **游戏验收 harness**——恐龙或自建 canvas fixture：30 秒存活 + 回放事件序列对比，顺带量"感知-决策-动作"闭环频率（至今未测）；需要先决定用 L3 帧流还是带时间轴的动作序列盲打；
+3. **核心稳健性**——并发多会话实测、代理配置（会话崩溃自愈已在 v0.13 落地：同 profile 重启、回原 URL、不重放动作）；
+4. **扩展常驻**——持久 profile 已能保留扩展数据，但 Chrome 不带 `--extension` 不会加载 unpacked 扩展（v0.12 实测）；要让"装一次可复用"成立，需扩展缓存 + 启动策略，并补 Web Store 可达环境的验证；
+5. **跨平台**——Linux 用 Xvfb、macOS 用无窗口合成，先 spike 再决定；
+6. **DSH 适配器**——第一版已落地（`dsh/ipsenav-browser/`，见 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md) 第 11 节）：Host-only、6 个工具、单会话；下一步是 Client UI（登录按钮 / 会话面板）、多会话并发，以及在真实站点上验证 `login commit`；
+7. **观察者接口（可选，宿主侧）**——用 outline/compact/focus/cursor/ocr 驱动外部摘要/选焦模型；核心保持零模型、零依赖；
+8. **LLM observe 真实 API 验证**——v0.11 已用 `deepseek-flash` 跑过 8 个任务（概括/大页检索/OCR/整页总结/新闻检索/长文摘要/深层条款/负面问题，合计 10,079 tokens，约 2–3 分钱）；负面问题未编造。样本仍小，下一步扩大页面类型与问题类型，重点看证据截断时的召回质量。
+
+## 禁令清单
+
+不要做这些，它们已经被论证过：
+
+| 禁令 | 原因 |
+|---|---|
+| 不要引入 AT-SPI / D-Bus 读浏览器 UI | 见 [04-decisions.md](04-decisions.md) R1 |
+| 不要做 Chrome 产品外壳 | 见 R2 |
+| 不要用纯 headless 作主路径 | 见 R3；主路径是 D13 隔离桌面 |
+| 不要恢复 T1/T2/T3（OS 输入 / 容器 / 内核改造） | 见 D14：Windows 上不可兼得、本机无验证条件、页面侧收益为 0 |
+| 不要默认安装扩展或信任未校验的 CRX | 扩展是任意代码；默认不装、只进一次性 profile、官方端点优先、任意 URL 需显式 allowUntrusted；见 D17 |
+| 不要给 `script.*` 加上跨会话持久化 | 脚本是会话级能力；持久化要先做 profile 设计 |
+| 不要把持久 profile 做成默认 | 默认必须是"用完即删"：0 残留、"不打扰用户"、测试可重复都依赖它；持久只在 `--profile` 时发生，见 D21 |
+| 不要让两个会话共用同一个 profile | 同名并发会抢标签页和焦点；第二个必须 `PROFILE_BUSY`，不要改成静默复用或排队 |
+| 不要在恢复后自动重放 `act` 步骤 | 重复提交/重复点击比崩溃更严重；恢复只重建浏览器，返回 `executed:0`，要不要重发由调用方决定，见 D22 |
+| 不要"恢复"多标签、表单、滚动或会话级 cookie | 进程死了这些本来就在内存里；只回活跃标签 URL，其余如实报告，不要伪造完整现场 |
+| 不要把恢复做成静默换 profile | 恢复必须落在同一个 profile 上，否则用户会莫名丢登录态；换身份只能显式开新会话 |
+| 不要把 `profiles/<name>` 放进任何"顺手清理"逻辑 | 里面是登录态；只有 `profile rm` 能删；`cleanup` 与自动 sweep 只碰 `profiles/temp/run-*` 和旧版 `run-*` |
+| 不要改 Chromium 源码/二进制来"去掉 headless" | 预编译 + sha256 钉死；重建不可行，改字符串治不了环境差异，见 D13 |
+| 不要把 Playwright 放进热路径 | 见 R4 |
+| 不要用 browser-use 类自主 agent 当核心 | 见 R5 |
+| 不要用 Windows `SendInput` 当主方案 | 见 R6 |
+| 不要把原始 HTML 当观察输出 | 见 R7 |
+| 不要把默认观察改回"一次倒 200 节点" | 默认 `outline` 是 v0.10 的渐进式披露；全量用 `level:"semantic"`，见 D18 |
+| 不要把 LLM 做成默认路径或硬依赖 / 内置 key | v0.11 的 `brief` 是可选模块：不配置 key 不联网、默认 outline/focus 不受影响；见 D20 |
+| 不要要求 LLM 输出 JSON/工具调用/refs | 结构化由代码负责；模型只做自由文本摘要/分析，见 D20 |
+| 不要把 LLM key 放命令行参数 | 会进进程列表/历史；只用环境变量或 SDK 内存配置 |
+| 不要把任何历史 API key 写进文档/代码/测试 | 2026-11-12 实测用的 key 已被所有者删除（作废）；仓库与 `.ipsenav` 均无 key，文档只留 `sk-...` 占位符 |
+| 不要默认开启 OCR / 把 OCR 当理解 | OCR 约 0.4–0.8s 且只给文字与框；默认关闭，图标/布局语义不在能力内 |
+| 不要做成 35 个工具 | 原语约 20 个封顶，见 [03-contract.md](03-contract.md) |
+| 不要为游戏做特化 | 游戏是验收基准，不是产品 |
+| 不要把凭据写进 profile、act 返回值或日志 | 凭据走 `vault`（DPAPI，独立文件）；`vault.list` 永不回明文，`act` 结果不带密文，见 D26 |
+| 不要把 `extract` 改成"模型 + schema"的默认路径 | 确定性抽取负责结构，理解页面走 `brief`/`ask`；默认路径必须零依赖、可复现，见 D25 |
+| 不要拿"过冲/抖动"当反检测卖点 | 它只改时序统计特征；不承诺无痕，见 D24 与 [05-risks.md](05-risks.md) |
+| 不要自动复制/接管用户日常 Chrome 的 profile | Chrome 127+ v20 App-Bound 解不开、Chrome 136+ 默认 profile 禁调试端口（已实测证伪）；登录态只能由扩展显式导出，或由用户在 `--browser` 内置窗口里亲自登录，见 D27/D28 |
+| 不要把 `login` 导出的 JSON 写进日志、仓库或聊天 | 它是明文会话凭证；`login` 导入成功后默认删源文件，`--keep-file` 才保留 |
+| 不要让登录态导入变成静默行为 | 必须显式 `--profile` 且由用户点击导出 / 在窗口里登录 / 调 `login.commit`；不后台扫 cookie、不悄悄改用户浏览器 |
+| 不要在登录窗口里读键盘、存密码、复制 localStorage | 内置窗口只读 cookie；密码只输入给网站；窗口用一次性 profile，关闭即删，见 D28 |
+| 不要默认弹登录窗口 | 默认会话仍是隔离桌面、不弹窗；窗口只在显式 `--browser` / `login.begin` 时出现 |
+| 不要在用户没要求时调用 `ipsenav_login begin`（或 `--browser`） | 窗口会直接出现在操作者桌面上，打断正在做的事；插件工具描述已写明"仅用户明确要求时调用"；2026-12-01 验证时未经提醒弹过一次，用户明确要求不要再打扰 |
+
+## 容易误解的三个点
+
+1. **"不需要 Chrome"** 指不需要 Chrome 的产品外壳与 AT-SPI，**不是**不需要 Chromium 二进制。仍然以 headed Chromium 跑在隔离桌面（Windows）/ Xvfb（Linux）上。详见 [02-architecture.md](02-architecture.md) 的"关键裁决"。
+2. **"有头"** 指真有窗口、真有 GPU、真有屏幕/焦点信息——不是为了显示给人看；隔离桌面的窗口不在你的屏幕与任务栏里。
+3. **"像人"** 的根基是**真实环境 + 真实事件管线**：v0.6 的审计证明输入层（CDP）已经 0 告警，v0.7 证明环境层（隔离桌面）也能 0 告警；剩下的差异是品牌与统计特征，不是"有没有 OS 输入"。
+
+## 未决问题（需要拍板）
+
+| 编号 | 问题 | 当前倾向 |
+|---|---|---|
+| Q1 | 首版是否只做 Linux | 否，Windows 隔离桌面是当前实现；Linux 后续 |
+| Q2 | `click(target)` 是否默认带移动停顿 | 是，50–150ms |
+| Q3 | `act` 单条序列还是可累积 | 单条 |
+| Q4 | 第一版是否做人头通道 | 否，P5 再说 |
+| Q5 | 扩展存储是否跨会话 | v0.12 起：命名 profile（`--profile`）下扩展写入的数据跨会话保留，扩展本身仍需每次加载；一次性会话仍重置 |
+
+遇到这些，先按"当前倾向"做，并记录；不要停下来等确认，除非倾向明显不成立。
+
+## 协作约定
+
+- **中文输出与思考**；
+- **节省 token**：不随意浏览无关文件，不重复读已读内容；
+- **不开子代理**做本可以自己完成的事；
+- 改动前先读相关文档，保持 `docs/` 与实现同步；
+- 如果发现文档与实现冲突，**以文档为准先讨论**，不要静默改契约。
+
+## 交接自检
+
+接手后，你应该能回答：
+
+- [ ] Ipsenav 和 dsh-ego-browser 的本质区别是什么？（工具集 vs I/O 层）
+- [ ] v0.6 说"瓶颈是 headless"，v0.7 是怎么处理的？为什么不需要改 Chromium？（隔离桌面；见 D13）
+- [ ] 为什么 v0.8 把 T1/T2/T3 全部否决？（Windows 上真 OS 输入与不可见不可兼得；页面侧 0 收益；本机无验证条件；见 D14）
+- [ ] 隔离世界的脚本为什么页面看不到？预注入脚本什么时候执行？（`Page.createIsolatedWorld` / `addScriptToEvaluateOnNewDocument`）
+- [ ] 扩展的启动时加载与运行时安装分别依赖什么？为什么默认不装、不验签？（D17 / [09](09-extensions.md)）
+- [ ] 隔离桌面的窗口"真实存在但看不见"，这两个性质分别由什么保证？
+- [ ] HTML5 拖拽为什么只能合成投放侧？（合成鼠标不启动原生 drag 循环）
+- [ ] 目标解析支持哪五种写法？多匹配时怎么办？
+- [ ] 默认 observe 为什么只给 20 个节点？`focus` 如何在全页找到离屏元素？坐标用的是视口还是文档？（D18）
+- [ ] OCR 的 box / docBox 分别是什么坐标？`ocrMatches` 的 ref 为什么能直接点击？（D19）
+- [ ] 为什么核心不嵌 LLM？宿主想接模型时用什么接口？（outline/focus/cursor/ocr + 可选宿主侧 observer）
+- [ ] brief 为什么不要求模型输出 JSON/refs？答案里的候选 ref 是谁给的？（D20 / [10](10-observer.md)）
+- [ ] `--profile work` 与默认会话在磁盘上有什么区别？第二个同名会话会怎样？死进程的锁呢？（`profiles/work` 保留 / `profiles/temp` 删除；`PROFILE_BUSY`；自动接管，见 D21）
+- [ ] 浏览器崩了，下一次 `act` 会发生什么？为什么返回 `executed: 0` 而不是自动重试？（同 profile 重启、回原 URL、不重放；D22）
+- [ ] 为什么不用 AT-SPI？
+- [ ] 为什么不能复制日常 Chrome 的 profile，也不能给它开调试端口？（v20 App-Bound + Chrome 136+ 默认目录限制；D27）
+- [ ] `ipsenav login` 的 cookie 从哪来、写到哪、为什么不需要密码？（扩展 `chrome.cookies` 导出 → `Storage.setCookies` 写进我们自己的持久 profile；D27）
+- [ ] 内置登录窗口（`login --browser`）为什么能读到 cookie，而日常 Chrome 不行？它"无痕"体现在哪？（窗口是我们启动的临时 profile，CDP 直接可读；关闭整目录删除；D28）
+- [ ] 为什么导入时要把 session cookie 改成 30 天过期？（Chrome 正常退出会丢 session cookie，导入的登录态要跨浏览器重启；D28）
+- [ ] 动作原语为什么对齐 CDP 命令边界？
+- [ ] "像人"的根基是什么？
+- [ ] 第一个该跑的验证是什么？
+
+答不上来，回到对应文档重读。答得上来，就从"真人基线 + 游戏验收 harness"开始。

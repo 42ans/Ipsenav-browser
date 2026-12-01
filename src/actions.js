@@ -1,0 +1,691 @@
+/**
+ * 动作序列执行器。
+ *
+ * 一条序列按时间轴跑完：每个事件有"计划时刻"，实际发送后记录偏差。
+ * 这是 Ipsenav 与"一次调用一次往返"的工具集最本质的区别，也是可量化的验收点。
+ */
+
+import { IpsenavError, Codes, normalizeError } from './errors.js';
+import { planMove, planType } from './human.js';
+import { resolveTarget } from './targets.js';
+import { getSecret } from './vault.js';
+import { clamp, describeStats, nowUs, sleep, sleepUntilUs } from './util.js';
+
+/**
+ * @param {import('./session.js').Session} session
+ * @param {object[]} steps
+ * @param {{stopOnError?: boolean, seed?: number, checkpoint?: 'step'|'none'|number}} [options]
+ */
+export async function runSteps(session, steps, options = {}) {
+  const { stopOnError = true, seed = 1, checkpoint = 'step' } = options;
+  if (!Array.isArray(steps) || steps.length === 0) {
+    throw new IpsenavError(Codes.INVALID_ARGUMENT, 'steps 必须是非空数组');
+  }
+
+  // 原生对话框会阻塞页面：除非第一步就是处理对话框，否则直接给出结构化错误。
+  if (session.pendingDialog && steps[0]?.op !== 'dialog') {
+    return {
+      ok: false,
+      executed: 0,
+      steps: [],
+      error: {
+        ok: false,
+        code: Codes.DIALOG_BLOCKING,
+        step: 0,
+        message: `页面被 ${session.pendingDialog.type} 对话框阻塞：${session.pendingDialog.message}`,
+        recoverable: true,
+      },
+      durationMs: 0,
+      timing: { events: 0, deviationMs: describeStats([]) },
+    };
+  }
+
+  const startedAt = nowUs();
+  const results = [];
+  const warnings = [];
+  const timing = { planned: [], actual: [], deviation: [] };
+  let executed = 0;
+
+  for (let index = 0; index < steps.length; index += 1) {
+    const step = steps[index];
+    const stepSeed = (seed + index * 7919) >>> 0;
+    const stepStartedAt = nowUs();
+
+    try {
+      const stepTiming = { planned: [], actual: [], deviation: [] };
+      const detail = await runOne(session, step, stepSeed, stepTiming);
+      timing.planned.push(...stepTiming.planned);
+      timing.actual.push(...stepTiming.actual);
+      timing.deviation.push(...stepTiming.deviation);
+      results.push({
+        index,
+        op: step.op,
+        ok: true,
+        startedAt: stepStartedAt,
+        endedAt: nowUs(),
+        ...(stepTiming.deviation.length ? { timing: summarizeTiming(stepTiming) } : {}),
+        ...detail,
+      });
+      executed += 1;
+    } catch (error) {
+      const normalized = normalizeError(mapError(session, error), index);
+      results.push({ index, op: step.op, ok: false, error: normalized });
+      if (stopOnError) {
+        return {
+          ok: false,
+          executed,
+          steps: results,
+          error: normalized,
+          durationMs: round3((nowUs() - startedAt) / 1000),
+          timing: summarizeTiming(timing),
+          ...(warnings.length ? { warnings } : {}),
+        };
+      }
+    }
+
+    if (checkpoint !== 'none' && shouldCheckpoint(checkpoint, index)) {
+      const check = await session.checkpointSafe();
+      results[results.length - 1].checkpoint = check;
+      // 焦点丢了不一定是错误（headless 下也常见），但必须如实告诉调用方。
+      if (check && check.focused === false && !warnings.includes(Codes.FOCUS_LOST)) {
+        warnings.push(Codes.FOCUS_LOST);
+      }
+    }
+  }
+
+  return {
+    ok: results.every((r) => r.ok),
+    executed,
+    steps: results,
+    durationMs: round3((nowUs() - startedAt) / 1000),
+    timing: summarizeTiming(timing),
+    ...(warnings.length ? { warnings } : {}),
+  };
+}
+
+/**
+ * 把"执行期间页面正在导航"导致的求值异常升级成契约里的 NAVIGATION_INTERRUPTED，
+ * 让调用方知道该等加载而不是修表达式。
+ */
+function mapError(session, error) {
+  if (error instanceof IpsenavError && error.code === Codes.EVAL_ERROR && session.loading) {
+    return new IpsenavError(Codes.NAVIGATION_INTERRUPTED, `导航打断了动作：${error.message}`);
+  }
+  return error;
+}
+
+function shouldCheckpoint(checkpoint, index) {
+  if (checkpoint === 'step') return true;
+  if (typeof checkpoint === 'number') return checkpoint > 0 && (index + 1) % checkpoint === 0;
+  return false;
+}
+
+async function runOne(session, step, seed, timing) {
+  switch (step.op) {
+    case 'mouse.move':
+      return mouseMove(session, step, seed, timing);
+    case 'mouse.down':
+      session.input.mouseDownFast(step.button ?? 'left');
+      await flushGuarded(session);
+      return {};
+    case 'mouse.up':
+      session.input.mouseUpFast(step.button ?? 'left');
+      await flushGuarded(session);
+      return {};
+    case 'mouse.wheel':
+      return wheel(session, step);
+    case 'key.text':
+      return typeText(session, step, seed, timing);
+    case 'key.down':
+      await session.input.keyDown(step.code ?? step.key);
+      return {};
+    case 'key.up':
+      await session.input.keyUp(step.code ?? step.key);
+      return {};
+    case 'navigate':
+      await session.navigate(step.url, { waitUntil: step.waitUntil, timeout: step.timeout });
+      return { url: step.url };
+    case 'reload':
+      return { url: (await session.reload({ waitUntil: step.waitUntil, timeout: step.timeout })).url };
+    case 'back':
+      return { history: await session.goBack({ waitUntil: step.waitUntil, timeout: step.timeout }) };
+    case 'forward':
+      return { history: await session.goForward({ waitUntil: step.waitUntil, timeout: step.timeout }) };
+    case 'viewport.set':
+      return { viewport: await session.setViewport(step) };
+    case 'waitFor':
+      return { waited: await session.waitFor(step) };
+    case 'delay':
+      await sleep(step.ms ?? 0);
+      return {};
+    case 'eval':
+      return {
+        value: await session.eval(step.expression, {
+          awaitPromise: step.awaitPromise ?? false,
+          world: step.world ?? 'main',
+          frameId: step.frameId,
+          timeoutMs: step.timeoutMs,
+        }),
+      };
+    case 'dialog':
+      return { dialog: await session.handleDialog({ accept: step.accept ?? true, promptText: step.promptText }) };
+    case 'upload':
+      return { upload: await session.uploadFiles({ ref: step.ref, selector: step.selector }, step.files ?? [step.file]) };
+    case 'tab.list':
+      return { tabs: await session.listTabs() };
+    case 'tab.open':
+      return { tab: await session.openTab(step.url) };
+    case 'tab.switch':
+      return { tab: await session.switchTab(step.targetId) };
+    case 'tab.close':
+      return { tab: await session.closeTab(step.targetId) };
+    case 'frame.list':
+      return { frames: await session.listFrames() };
+    case 'frame.select':
+      return { frame: await session.selectFrame(step.frameId) };
+    case 'script.add':
+      return { script: await session.addInitScript(step.source, { worldName: step.worldName, runImmediately: step.runImmediately }) };
+    case 'script.remove':
+      return { script: await session.removeInitScript(step.identifier) };
+    case 'script.list':
+      return { scripts: session.listInitScripts() };
+    case 'locate':
+      return locate(session, step);
+    case 'moveTo':
+      return moveTo(session, step, seed, timing);
+    case 'clickAndWait':
+      return clickAndWait(session, step, seed, timing);
+    case 'runUntil':
+      return runUntil(session, step, seed);
+    case 'waitForStable':
+      return waitForStable(session, step);
+    case 'download': {
+      if (step.ref || step.point) {
+        await click(session, { ...step, op: 'click' }, seed, timing);
+      }
+      return { download: await session.waitForDownload({ timeout: step.timeout ?? 20000 }) };
+    }
+    case 'click':
+      return click(session, step, seed, timing);
+    case 'fill':
+      return fill(session, step, seed, timing);
+    case 'hover':
+      return hover(session, step, seed, timing);
+    case 'drag':
+      return drag(session, step, seed, timing);
+    case 'scrollTo':
+      return scrollTo(session, step);
+    default:
+      throw new IpsenavError(
+        Codes.UNSUPPORTED,
+        `不支持的动作: ${step.op}（见 docs/03-contract.md 的原语表）`,
+      );
+  }
+}
+
+async function mouseMove(session, step, seed, timing) {
+  const from = [session.input.pointer.x, session.input.pointer.y];
+  const explicitPoints = Array.isArray(step.points) && step.points.length > 0;
+  const pointer = pickPointer(step);
+
+  let points;
+  let durationMs;
+  let intervalsMs;
+  if (explicitPoints) {
+    points = step.points.map((p) => {
+      if (!Array.isArray(p) || p.length !== 2 || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) {
+        throw new IpsenavError(Codes.INVALID_ARGUMENT, `坐标不合法: ${JSON.stringify(p)}`);
+      }
+      return [p[0], p[1]];
+    });
+    durationMs = step.duration ?? clamp(points.length * 16.7, 16, 3000);
+  } else {
+    if (!Array.isArray(step.to) || step.to.length !== 2) {
+      throw new IpsenavError(Codes.INVALID_ARGUMENT, 'mouse.move 需要 points 或 to');
+    }
+    const plan = planMove({
+      from,
+      to: step.to,
+      seed,
+      durationMs: step.duration,
+      curve: step.curve ?? 'human',
+      bounds: viewportBounds(session),
+    });
+    points = plan.points;
+    durationMs = plan.durationMs;
+    intervalsMs = plan.intervalsMs;
+  }
+
+  await pumpMoves(session, points, durationMs, timing, pointer, intervalsMs);
+
+  session.input.pointer = { x: points[points.length - 1][0], y: points[points.length - 1][1] };
+  return { points: points.length, durationMs };
+}
+
+/** 视口边界；过冲点用它夹住，避免把坐标发到页面外。 */
+function viewportBounds(session) {
+  const vp = session.viewport;
+  return vp && vp.w > 0 && vp.h > 0 ? [vp.w, vp.h] : undefined;
+}
+
+/**
+ * 按时间轴把一条轨迹发完（高频、不等回执），最后 flush 一次。
+ * 优先用 plan 给出的非均匀时间轴；显式 points 没有计划时退回均匀步进。
+ */
+async function pumpMoves(session, points, durationMs, timing, pointer = {}, intervalsMs) {
+  const offsets = moveOffsets(points.length, durationMs, intervalsMs);
+  const startUs = nowUs();
+  for (let i = 0; i < points.length; i += 1) {
+    const target = startUs + offsets[i];
+    await sleepUntilUs(target);
+    session.input.mouseMoveFast(points[i][0], points[i][1], pointer);
+    recordTiming(timing, target, nowUs());
+  }
+  await flushGuarded(session);
+}
+
+/** 第 i 个点的发送时刻（相对起点，微秒）。 */
+function moveOffsets(count, durationMs, intervalsMs) {
+  const offsets = new Array(count).fill(0);
+  if (Array.isArray(intervalsMs) && intervalsMs.length === count) {
+    let runningUs = 0;
+    for (let i = 1; i < count; i += 1) {
+      runningUs += (intervalsMs[i] ?? 0) * 1000;
+      offsets[i] = runningUs;
+    }
+    return offsets;
+  }
+  const intervalUs = count > 1 ? (durationMs * 1000) / (count - 1) : 0;
+  for (let i = 1; i < count; i += 1) offsets[i] = i * intervalUs;
+  return offsets;
+}
+
+async function wheel(session, step) {
+  const dy = step.dy ?? 0;
+  const dx = step.dx ?? 0;
+  if (!step.inertia) {
+    await session.input.wheel(dx, dy);
+    return { steps: 1 };
+  }
+
+  const segments = 8;
+  let remainingY = dy;
+  let remainingX = dx;
+  for (let i = 0; i < segments; i += 1) {
+    const ratio = i === segments - 1 ? 1 : 0.72;
+    const stepY = remainingY * ratio;
+    const stepX = remainingX * ratio;
+    remainingY -= stepY;
+    remainingX -= stepX;
+    await session.input.wheel(stepX, stepY);
+    await sleep(12 + i * 4);
+  }
+  return { steps: segments };
+}
+
+async function typeText(session, step, seed, timing) {
+  const text = String(step.text ?? '');
+  if (!text) return { chars: 0 };
+
+  if (step.mode === 'ime') {
+    // 组合 → 更新 → 提交：页面会看到 compositionstart/update/end 与 isComposing=true。
+    const preedit = text.length > 2 ? text.slice(0, 2) : text;
+    await session.input.imeSetComposition(preedit, preedit.length, preedit.length);
+    await sleep(30);
+    if (preedit !== text) {
+      await session.input.imeSetComposition(text, text.length, text.length);
+      await sleep(30);
+    }
+    await session.input.insertText(text);
+    await sleep(20);
+    return { chars: [...text].length, mode: 'ime' };
+  }
+
+  if (step.mode === 'fast') {
+    await session.input.insertText(text);
+    return { chars: [...text].length, mode: 'fast' };
+  }
+
+  const plan = planType({ text, seed, wpm: step.wpm ?? 45 });
+  let target = nowUs();
+  for (const item of plan) {
+    target += item.delayMs * 1000;
+    await sleepUntilUs(target);
+    session.input.charFast(item.char);
+    recordTiming(timing, target, nowUs());
+  }
+  await flushGuarded(session);
+  return { chars: plan.length, mode: 'commit' };
+}
+
+async function click(session, step, seed, timing) {
+  const point = await resolveTarget(session, step);
+  const pointer = pickPointer(step);
+  const plan = planMove({
+    from: [session.input.pointer.x, session.input.pointer.y],
+    to: [point.x, point.y],
+    seed,
+    durationMs: step.duration,
+    curve: step.curve ?? 'human',
+    bounds: viewportBounds(session),
+  });
+
+  await pumpMoves(session, plan.points, plan.durationMs, timing, pointer, plan.intervalsMs);
+
+  session.input.pointer = { x: point.x, y: point.y };
+  const pause = step.pause ?? 45 + (seed % 90);
+  await sleep(pause);
+
+  const button = step.button ?? 'left';
+  const clicks = clamp(Number(step.clicks ?? 1), 1, 3);
+  for (let i = 1; i <= clicks; i += 1) {
+    session.input.mouseDownFast(button, { ...pointer, clickCount: i });
+    await sleep(30 + (seed % 50));
+    session.input.mouseUpFast(button, { ...pointer, clickCount: i });
+    if (i < clicks) await sleep(80 + (seed % 60));
+  }
+  await flushGuarded(session);
+
+  return {
+    target: point.ref ?? step.selector ?? (step.name ? `${step.role ?? '*'}:${step.name}` : 'point'),
+    box: point.box,
+    clicks,
+    pauseMs: pause,
+    ...(point.covered ? { covered: true } : {}),
+    ...(point.matches > 1 ? { matches: point.matches } : {}),
+  };
+}
+
+async function fill(session, step, seed, timing) {
+  // 兼容两种写法：契约里是 text，Playwright 惯例是 value；LLM 常写错，别让它静默变空操作。
+  // secret 优先：凭据只在这一刻从 DPAPI 解出来，不进 act 的返回结果。
+  let text = String(step.text ?? step.value ?? '');
+  if (step.secret) text = await getSecret(step.secret);
+  await click(session, { ...step, op: 'click' }, seed, timing);
+  if (step.clear !== false) {
+    await session.input.combo(['Control', 'KeyA']);
+    await session.input.keyDown('Backspace');
+    await session.input.keyUp('Backspace');
+  }
+  return typeText(session, { op: 'key.text', text, mode: step.mode ?? 'commit', wpm: step.wpm }, (seed + 13) >>> 0, timing);
+}
+
+async function hover(session, step, seed, timing) {
+  const point = await resolveTarget(session, step);
+  const plan = planMove({
+    from: [session.input.pointer.x, session.input.pointer.y],
+    to: [point.x, point.y],
+    seed,
+    curve: step.curve ?? 'human',
+    bounds: viewportBounds(session),
+  });
+  await pumpMoves(session, plan.points, plan.durationMs, timing, pickPointer(step), plan.intervalsMs);
+  session.input.pointer = { x: point.x, y: point.y };
+  await sleep(step.dwell ?? 300);
+  return { target: point.ref ?? step.selector ?? 'point', box: point.box };
+}
+
+/**
+ * 拖拽。
+ * - 默认：指针式（mousedown → 轨迹 → mouseup），适合画布/滑块/自定义拖拽；
+ * - `mode:'html5'`：Chrome 的合成鼠标不会启动原生 drag 循环（headless 与隔离桌面都实测过），
+ *   所以直接构造 DragData 并向目标发 dragEnter/dragOver/drop；`dragstart/dragend` 无法合成。
+ */
+async function drag(session, step, seed, timing) {
+  const hasFrom = Boolean(step.fromRef || step.fromSelector || step.fromRole || step.fromText || (Array.isArray(step.from) && step.from.length === 2));
+  const hasTo = Boolean(step.toRef || step.toSelector || step.toRole || step.toText || (Array.isArray(step.to) && step.to.length === 2));
+  if (!hasFrom || !hasTo) {
+    throw new IpsenavError(Codes.INVALID_ARGUMENT, 'drag 需要 from* 与 to*（ref / selector / role+name / text / point）');
+  }
+
+  const fromSpec = step.fromRef
+    ? { ref: step.fromRef }
+    : step.fromSelector
+      ? { selector: step.fromSelector }
+      : step.fromRole || step.fromName
+        ? { role: step.fromRole, name: step.fromName }
+        : step.fromText
+          ? { text: step.fromText }
+          : { point: step.from };
+  const toSpec = step.toRef
+    ? { ref: step.toRef }
+    : step.toSelector
+      ? { selector: step.toSelector }
+      : step.toRole || step.toName
+        ? { role: step.toRole, name: step.toName }
+        : step.toText
+          ? { text: step.toText }
+          : { point: step.to };
+
+  const from = await resolveTarget(session, fromSpec);
+  const to = await resolveTarget(session, toSpec);
+
+  if (step.mode === 'html5') {
+    const mimeType = step.mimeType ?? 'text/plain';
+    const text = String(step.data ?? step.text ?? '');
+    const data = {
+      items: text ? [{ mimeType, data: text }] : [],
+      files: Array.isArray(step.files) ? step.files : [],
+      dragOperationsMask: step.dragOperationsMask ?? 1,
+    };
+    const dispatched = [];
+    for (const type of ['dragEnter', 'dragOver', 'drop']) {
+      await session.input.dispatchDrag(type, to.x, to.y, data);
+      dispatched.push(type);
+      await sleep(20);
+    }
+    await flushGuarded(session);
+    return { mode: 'html5', from: [from.x, from.y], to: [to.x, to.y], dispatched, data: text, files: data.files };
+  }
+
+  const pointer = pickPointer(step);
+  const approach = planMove({
+    from: [session.input.pointer.x, session.input.pointer.y],
+    to: [from.x, from.y],
+    seed,
+    durationMs: step.duration ? Math.min(step.duration, 400) : undefined,
+    curve: 'human',
+    bounds: viewportBounds(session),
+  });
+  await pumpMoves(session, approach.points, approach.durationMs, timing, pointer, approach.intervalsMs);
+  session.input.pointer = { x: from.x, y: from.y };
+
+  await sleep(step.holdMs ?? 60);
+  session.input.mouseDownFast(step.button ?? 'left', pointer);
+  await flushGuarded(session);
+
+  const trail = planMove({
+    from: [from.x, from.y],
+    to: [to.x, to.y],
+    seed: (seed + 31) >>> 0,
+    durationMs: step.duration ?? 600,
+    curve: step.curve ?? 'human',
+    bounds: viewportBounds(session),
+  });
+  await pumpMoves(session, trail.points, trail.durationMs, timing, pointer, trail.intervalsMs);
+  await sleep(step.releaseDelayMs ?? 50);
+
+  session.input.mouseUpFast(step.button ?? 'left', pointer);
+  await flushGuarded(session);
+  session.input.pointer = { x: to.x, y: to.y };
+
+  return {
+    from: [from.x, from.y],
+    to: [to.x, to.y],
+    points: approach.points.length + trail.points.length,
+    durationMs: trail.durationMs,
+    target: step.toRef ?? step.toSelector ?? 'point',
+  };
+}
+
+async function locate(session, step) {
+  const point = await resolveTarget(session, step);
+  return { target: point.ref ?? 'point', x: point.x, y: point.y, box: point.box, matches: point.matches, covered: point.covered };
+}
+
+async function moveTo(session, step, seed, timing) {
+  const point = await resolveTarget(session, step);
+  const plan = planMove({
+    from: [session.input.pointer.x, session.input.pointer.y],
+    to: [point.x, point.y],
+    seed,
+    durationMs: step.duration,
+    curve: step.curve ?? 'human',
+    bounds: viewportBounds(session),
+  });
+  await pumpMoves(session, plan.points, plan.durationMs, timing, pickPointer(step), plan.intervalsMs);
+  session.input.pointer = { x: point.x, y: point.y };
+  if (step.dwell) await sleep(step.dwell);
+  return { target: point.ref ?? step.selector ?? 'point', box: point.box, points: plan.points.length, durationMs: plan.durationMs };
+}
+
+/** 点击并等待后续条件；超时时要明确告诉调用方"点击已经发生了"。 */
+async function clickAndWait(session, step, seed, timing) {
+  const until = step.until ?? (step.waitFor ? step.waitFor : null);
+  if (!until) throw new IpsenavError(Codes.INVALID_ARGUMENT, 'clickAndWait 需要 until（selector/text/url/expression/networkIdle）');
+  const clicked = await click(session, step, seed, timing);
+  try {
+    const waited = await session.waitFor({ ...until, timeout: step.timeout ?? 10000 });
+    return { ...clicked, waited };
+  } catch (error) {
+    if (error instanceof IpsenavError) {
+      throw new IpsenavError(error.code, `点击已执行，但等待条件失败：${error.message}`, { clicked: true, target: clicked.target });
+    }
+    throw error;
+  }
+}
+
+/** 跑一段序列直到条件成立；失败按 retries 重试整段（最多 5 次）。 */
+async function runUntil(session, step, seed) {
+  const steps = step.steps;
+  if (!Array.isArray(steps) || steps.length === 0) {
+    throw new IpsenavError(Codes.INVALID_ARGUMENT, 'runUntil 需要 steps 数组');
+  }
+  const until = step.until;
+  if (!until) throw new IpsenavError(Codes.INVALID_ARGUMENT, 'runUntil 需要 until');
+  const retries = clamp(Number(step.retries ?? 0), 0, 5);
+  const timeout = step.timeout ?? 10000;
+  const attempts = [];
+
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    const run = await runSteps(session, steps, {
+      stopOnError: true,
+      seed: (seed + attempt * 7919) >>> 0,
+      checkpoint: 'none',
+    });
+    if (!run.ok) {
+      attempts.push({ attempt: attempt + 1, ok: false, error: run.error });
+    } else {
+      try {
+        const waited = await session.waitFor({ ...until, timeout });
+        return { attempts: attempt + 1, waited, detail: attempts };
+      } catch (error) {
+        attempts.push({ attempt: attempt + 1, ok: true, waited: false, error: error.message });
+      }
+    }
+    if (attempt < retries) await sleep(step.backoffMs ?? 250 * (attempt + 1));
+  }
+
+  throw new IpsenavError(Codes.TIMEOUT, `runUntil 重试 ${retries + 1} 次仍未满足条件`, { attempts });
+}
+
+/** 等页面安静：网络空闲 + DOM 在 quietMs 内无变更。 */
+async function waitForStable(session, step) {
+  const quietMs = step.quietMs ?? 300;
+  const timeout = step.timeout ?? 5000;
+  await session.subscribe(['network']).catch(() => {});
+  await session.waitFor({ networkIdle: true, timeout, idleMs: quietMs });
+  const stable = await session.eval(
+    `new Promise((resolve) => {
+      let timer = null;
+      let finished = false;
+      const finish = (value) => {
+        if (finished) return;
+        finished = true;
+        try { observer.disconnect(); } catch {}
+        clearTimeout(timer);
+        clearTimeout(deadline);
+        resolve(value);
+      };
+      const observer = new MutationObserver(() => {
+        clearTimeout(timer);
+        timer = setTimeout(() => finish(true), ${quietMs});
+      });
+      observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
+      timer = setTimeout(() => finish(true), ${quietMs});
+      const deadline = setTimeout(() => finish(false), ${timeout});
+    })`,
+    { awaitPromise: true, timeoutMs: timeout + 1000 },
+  );
+  return { stable, quietMs };
+}
+
+/** 只挑指针附加参数，避免把 step 里的其它字段透传给 CDP。 */
+function pickPointer(step = {}) {
+  const pointer = {};
+  if (step.pointerType) pointer.pointerType = step.pointerType;
+  for (const key of ['force', 'tangentialPressure', 'tiltX', 'tiltY', 'twist']) {
+    if (Number.isFinite(step[key])) pointer[key] = step[key];
+  }
+  return pointer;
+}
+
+async function scrollTo(session, step) {
+  let target = 'pointer';
+  if (step.ref) {
+    const point = await session.resolvePoint(step);
+    await session.input.mouseMove(point.x, point.y);
+    target = step.ref;
+  }
+
+  const before = await session.eval('[scrollX, scrollY]');
+  await session.input.wheel(0, step.dy ?? 600);
+  await flushGuarded(session, 30, 500);
+  // 滚轮是异步的（合成器线程）：轮询到位置真的变了再返回，否则调用方会以为没滚动。
+  const after = await waitForScroll(session, before, step.expectMs ?? 600);
+  return {
+    target,
+    before,
+    after,
+    scrolled: after[0] !== before[0] || after[1] !== before[1],
+  };
+}
+
+async function waitForScroll(session, before, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  let current = before;
+  while (Date.now() < deadline) {
+    current = (await session.eval('[scrollX, scrollY]').catch(() => null)) ?? current;
+    if (current[0] !== before[0] || current[1] !== before[1]) return current;
+    await sleep(30);
+  }
+  return current;
+}
+
+function recordTiming(timing, plannedUs, actualUs) {
+  timing.planned.push(round3(plannedUs / 1000));
+  timing.actual.push(round3(actualUs / 1000));
+  timing.deviation.push(round3(Math.abs(actualUs - plannedUs) / 1000));
+}
+
+/**
+ * 确认之前发出的事件已被处理；但页面弹了原生对话框时不要等——
+ * 那时 Runtime.evaluate 会被阻塞，等到超时反而更糟。
+ */
+async function flushGuarded(session, settleMs = 40, capMs = 800) {
+  await sleep(settleMs);
+  if (session.pendingDialog) return;
+  const flush = session.flush().catch(() => {});
+  await Promise.race([flush, sleep(capMs)]);
+}
+
+function summarizeTiming(timing) {
+  return {
+    events: timing.deviation.length,
+    deviationMs: describeStats(timing.deviation),
+  };
+}
+
+function round3(v) {
+  return Math.round(v * 1000) / 1000;
+}

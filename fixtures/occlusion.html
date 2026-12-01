@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ipsenav Occlusion</title>
+    <style>
+      body { margin: 0; font: 14px/1.5 system-ui, sans-serif; }
+      #under { position: absolute; left: 100px; top: 100px; width: 200px; height: 60px; }
+      #overlay { position: absolute; left: 100px; top: 100px; width: 200px; height: 60px; background: rgba(0,0,0,.85); color: #fff; }
+      #free { position: absolute; left: 400px; top: 100px; width: 200px; height: 60px; }
+    </style>
+  </head>
+  <body>
+    <button id="under">被遮住的按钮</button>
+    <div id="overlay">覆盖层</div>
+    <button id="free">没被遮住的按钮</button>
+  </body>
+</html>

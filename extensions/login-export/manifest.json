@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Ipsenav 登录态导出",
+  "version": "0.1.0",
+  "description": "把当前浏览器已登录站点的 cookie 导出给本机 ipsenav，之后用 --profile 打开即为已登录。",
+  "permissions": ["cookies", "downloads"],
+  "host_permissions": ["<all_urls>"],
+  "action": {
+    "default_title": "Ipsenav 登录态导出",
+    "default_popup": "popup.html"
+  }
+}

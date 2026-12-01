@@ -1,0 +1,11 @@
+# 本地运行时数据：下载的 Chrome、profile（含登录 Cookie）、日志
+# 注意：.ipsenav/profiles 里是真实登录态，绝不入库
+.ipsenav/
+out/
+node_modules/
+*.log
+
+# 系统文件
+Thumbs.db
+desktop.ini
+.DS_Store

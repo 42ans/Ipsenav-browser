@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ipsenav Dense Page</title>
+    <style>
+      body { margin: 0; font: 10px/1.2 system-ui, sans-serif; }
+      main { padding: 4px; display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+      button { padding: 2px; font-size: 10px; height: 22px; }
+    </style>
+  </head>
+  <body>
+    <main id="grid"></main>
+    <script>
+      const grid = document.getElementById('grid');
+      for (let i = 0; i < 800; i += 1) {
+        const button = document.createElement('button');
+        button.textContent = `b${i}`;
+        button.id = `b${i}`;
+        grid.appendChild(button);
+      }
+      window.__count = document.querySelectorAll('button').length;
+    </script>
+  </body>
+</html>

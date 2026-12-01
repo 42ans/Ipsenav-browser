@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ipsenav Dialog</title>
+    <style>
+      body { font: 15px/1.6 system-ui, sans-serif; padding: 32px; }
+      button { display: block; margin: 10px 0; padding: 8px 14px; }
+      #log { margin-top: 16px; color: #57606a; white-space: pre; }
+    </style>
+  </head>
+  <body>
+    <h1>对话框测试</h1>
+    <button id="alert" onclick="window.__before = true; alert('hi from alert'); window.__after = true;">alert</button>
+    <button id="confirm" onclick="window.__accepted = confirm('sure?');">confirm</button>
+    <button id="prompt" onclick="window.__answer = prompt('name?', 'bob');">prompt</button>
+    <div id="log"></div>
+    <script>
+      const log = document.getElementById('log');
+      const render = () => {
+        log.textContent = JSON.stringify({
+          before: window.__before ?? null,
+          after: window.__after ?? null,
+          accepted: window.__accepted ?? null,
+          answer: window.__answer ?? null,
+        }, null, 2);
+      };
+      setInterval(render, 120);
+    </script>
+  </body>
+</html>

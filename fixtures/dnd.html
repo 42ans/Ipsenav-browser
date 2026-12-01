@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>HTML5 拖拽</title>
+<style>
+  body { font: 16px/1.5 sans-serif; margin: 40px; }
+  #source { width: 160px; height: 80px; background: #2563eb; color: #fff; display: flex; align-items: center; justify-content: center; border-radius: 8px; }
+  #target { width: 220px; height: 120px; border: 2px dashed #94a3b8; display: flex; align-items: center; justify-content: center; margin-top: 400px; }
+  #target.over { border-color: #16a34a; background: #ecfdf5; }
+</style>
+</head>
+<body>
+  <div id="source" draggable="true">拖我</div>
+  <div id="target">放到这里</div>
+  <pre id="log"></pre>
+  <script>
+    window.__dnd = { start: 0, enter: 0, over: 0, drop: 0, end: 0, data: null };
+    const source = document.getElementById('source');
+    const target = document.getElementById('target');
+    const log = () => { document.getElementById('log').textContent = JSON.stringify(window.__dnd); };
+    source.addEventListener('dragstart', (event) => {
+      window.__dnd.start += 1;
+      event.dataTransfer.setData('text/plain', 'ipsenav-drag');
+      event.dataTransfer.effectAllowed = 'copyMove';
+      log();
+    });
+    source.addEventListener('dragend', () => { window.__dnd.end += 1; log(); });
+    target.addEventListener('dragenter', (event) => { window.__dnd.enter += 1; target.classList.add('over'); event.preventDefault(); log(); });
+    target.addEventListener('dragover', (event) => { window.__dnd.over += 1; event.preventDefault(); log(); });
+    target.addEventListener('dragleave', () => target.classList.remove('over'));
+    target.addEventListener('drop', (event) => {
+      event.preventDefault();
+      window.__dnd.drop += 1;
+      window.__dnd.data = event.dataTransfer.getData('text/plain');
+      target.textContent = '收到了：' + window.__dnd.data;
+      target.classList.remove('over');
+      log();
+    });
+  </script>
+</body>
+</html>

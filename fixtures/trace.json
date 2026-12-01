@@ -1,0 +1,7 @@
+[
+  { "op": "mouse.move", "to": [420, 260], "duration": 480, "curve": "human" },
+  { "op": "delay", "ms": 60 },
+  { "op": "mouse.down", "button": "left" },
+  { "op": "delay", "ms": 50 },
+  { "op": "mouse.up", "button": "left" }
+]

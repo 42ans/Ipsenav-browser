@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ipsenav Trace Probe</title>
+    <style>
+      html, body { margin: 0; background: #0d1117; color: #e6edf3; font: 15px/1.5 system-ui, sans-serif; }
+      #pad { height: 220px; border-bottom: 1px dashed #30363d; display: grid; place-items: center; color: #8b949e; }
+      #panel { padding: 24px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+      #btn { width: 140px; height: 44px; border: 2px solid #2f81f7; border-radius: 8px; background: #1f6feb; color: #fff; font-size: 15px; cursor: pointer; }
+      #inp { width: 240px; height: 34px; padding: 0 8px; border-radius: 6px; border: 1px solid #30363d; background: #161b22; color: #e6edf3; }
+      #hud { padding: 0 24px 24px; color: #8b949e; font-size: 13px; white-space: pre; }
+    </style>
+  </head>
+  <body>
+    <div id="pad">痕迹探针：记录本页面看到的一切输入事件</div>
+    <div id="panel">
+      <button id="btn">探针按钮</button>
+      <input id="inp" placeholder="在这里输入" />
+    </div>
+    <div id="hud">事件: 0</div>
+    <script>
+      // 只记录"页面能观测到的东西"：这正是任何检测脚本能拿到的全部素材。
+      window.__trace = [];
+      window.__resetTrace = () => { window.__trace = []; render(); };
+
+      const push = (event) => {
+        if (window.__trace.length >= 4000) return;
+        window.__trace.push({
+          type: event.type,
+          timeStamp: event.timeStamp,
+          now: performance.now(),
+          clientX: Number.isFinite(event.clientX) ? event.clientX : null,
+          clientY: Number.isFinite(event.clientY) ? event.clientY : null,
+          screenX: Number.isFinite(event.screenX) ? event.screenX : null,
+          screenY: Number.isFinite(event.screenY) ? event.screenY : null,
+          movementX: Number.isFinite(event.movementX) ? event.movementX : null,
+          movementY: Number.isFinite(event.movementY) ? event.movementY : null,
+          button: event.button ?? null,
+          buttons: event.buttons ?? null,
+          detail: event.detail ?? null,
+          isTrusted: event.isTrusted,
+          pointerType: event.pointerType ?? null,
+          coalesced: typeof event.getCoalescedEvents === 'function' ? event.getCoalescedEvents().length : null,
+          target: event.target?.id || event.target?.tagName || null,
+        });
+        render();
+      };
+
+      const TYPES = [
+        'pointermove', 'pointerdown', 'pointerup', 'pointerrawupdate',
+        'mousemove', 'mousedown', 'mouseup', 'click', 'dblclick',
+        'keydown', 'keyup', 'input', 'focus', 'blur', 'scroll',
+      ];
+      for (const type of TYPES) addEventListener(type, push, { capture: true, passive: true });
+
+      const hud = document.getElementById('hud');
+      const render = () => {
+        const types = {};
+        for (const event of window.__trace) types[event.type] = (types[event.type] ?? 0) + 1;
+        hud.textContent = `事件: ${window.__trace.length}\n` + Object.entries(types).map(([t, n]) => `${t}=${n}`).join('  ');
+      };
+
+      // 一次调用把"指纹快照"取回：不靠多次 eval，避免污染时间线。
+      window.__probe = () => ({
+        trace: window.__trace.slice(),
+        viewport: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio },
+        screen: { x: screenX, y: screenY, w: screen.width, h: screen.height, availLeft: screen.availLeft ?? null },
+        focus: document.hasFocus(),
+        visibility: document.visibilityState,
+        webdriver: navigator.webdriver ?? null,
+        hasPointerRawUpdate: 'onpointerrawupdate' in window,
+        hasCoalesced: typeof PointerEvent !== 'undefined' && typeof PointerEvent.prototype.getCoalescedEvents === 'function',
+      });
+    </script>
+  </body>
+</html>

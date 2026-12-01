@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ipsenav Canvas</title>
+    <style>
+      body { margin: 0; background: #f4f4f4; }
+      canvas { display: block; }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas" width="800" height="500"></canvas>
+    <script>
+      const canvas = document.getElementById('canvas');
+      const ctx = canvas.getContext('2d');
+      const buttons = [
+        { label: '开始', x: 40, y: 40 },
+        { label: '设置', x: 180, y: 40 },
+        { label: '帮助', x: 320, y: 40 },
+        { label: '退出', x: 460, y: 40 },
+      ];
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, 800, 500);
+      ctx.font = '28px "Microsoft YaHei", sans-serif';
+      for (const button of buttons) {
+        ctx.fillStyle = '#1a73e8';
+        ctx.fillRect(button.x, button.y, 120, 52);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(button.label, button.x + 34, button.y + 36);
+      }
+      ctx.fillStyle = '#222222';
+      ctx.font = '22px "Microsoft YaHei", sans-serif';
+      ctx.fillText('状态：就绪', 40, 150);
+      ctx.fillText('只存在于画布像素里的说明文字', 40, 200);
+
+      canvas.addEventListener('click', (event) => {
+        const rect = canvas.getBoundingClientRect();
+        const x = event.clientX - rect.left;
+        const y = event.clientY - rect.top;
+        const hit = buttons.find(
+          (button) => x >= button.x && x <= button.x + 120 && y >= button.y && y <= button.y + 52,
+        );
+        window.__clicked = hit ? hit.label : null;
+        document.body.dataset.clicked = window.__clicked ?? '';
+      });
+    </script>
+  </body>
+</html>

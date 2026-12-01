@@ -1,0 +1,514 @@
+/**
+ * Chromium 生命周期。
+ *
+ * 安全约定（这是真实的用户机器）：
+ * - profile 永远在项目内 .ipsenav/profiles 下，绝不碰用户自己的 Chrome 配置；
+ * - 只操作自己 spawn 的进程树；优先走 CDP Browser.close；
+ * - 默认走「隔离桌面」：内核按有头渲染，窗口落在非输入桌面上，操作者看不见；
+ *   显式 `--headed` 才在用户桌面开窗，`--headless` 保留为兜底。
+ *
+ * Windows 注意：chrome.exe 启动后会立刻返回，真正的浏览器进程是它的子进程，
+ * 所以"父进程退出"不等于失败，判据是 DevToolsActivePort 与 CDP 是否可用。
+ */
+
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { PROFILES_DIR, TEMP_PROFILES_DIR } from './paths.js';
+import { acquireProfileLock, clearStaleChromeArtifacts, normalizeProfileName, resolveProfileDir } from './profile.js';
+import { CDP } from './cdp.js';
+import { sleep } from './util.js';
+import { desktopHostSupport, launchOnDesktop } from './desktop.js';
+import { env, envLabel } from './identity.js';
+
+/**
+ * 关掉 Blink 的 AutomationControlled 开关，让页面看到 `navigator.webdriver === false`。
+ *
+ * 为什么需要：只要以 `--remote-debugging-port` 启动，Chromium 就会把
+ * `navigator.webdriver` 置为 true——与浏览器版本、有头/无头都无关（实测见
+ * docs/mvp.md 第 6 节）。这是浏览器自身的特性开关，不是注入脚本，页面侧无法用
+ * `Function.prototype.toString` 之类的办法反查。
+ *
+ * 它只关掉"自动化标志位"这一项：CDP 连接的存在、时序特征等残余信号仍在，
+ * 所以不承诺"无痕"。做对照实验或怀疑它影响了别的行为时，设
+ * `IPSENAV_NO_AUTOMATION_FLAG=1` 可关闭（`0` 视为不关闭）。
+ */
+export const AUTOMATION_FLAG = '--disable-blink-features=AutomationControlled';
+
+/** 本次启动是否会带 AutomationControlled 开关（每次启动时读环境变量，便于测试与对照）。 */
+export function automationFlagActive() {
+  const disabled = env('NO_AUTOMATION_FLAG');
+  return !(disabled && disabled !== '0');
+}
+
+/**
+ * 默认关掉的 Chromium 特性。
+ *
+ * `OmniboxEverywhere`（界面名"使用 Chromium 搜索"）会在 Windows 通知区放一个放大镜
+ * 托盘图标，并在开始菜单里装一个指向 `chrome_proxy.exe --omnibox-everywhere` 的快捷
+ * 方式。我们每个会话都用全新 profile 启动，于是每开一次就多一个图标——headless 也
+ * 一样有，v0.6 之前一直没注意。这是操作者的真实机器，"不干扰用户"是底线，所以从
+ * 启动参数里直接关掉；实测关掉后托盘项与开始菜单快捷方式都不再出现。
+ *
+ * `CalculateNativeWinOcclusion` 是 Windows 的遮挡计算：隔离桌面的窗口对系统而言
+ * 从不显示，若遮挡判定把它当成"被遮住"，渲染与计时器会被节流。关掉它保证页面
+ * 始终按可见窗口调度（隔离桌面上实测 rAF/计时器无节流，见 docs/mvp.md）。
+ */
+export const DISABLED_FEATURES = ['Translate', 'MediaRouter', 'OmniboxEverywhere', 'CalculateNativeWinOcclusion'];
+
+/** 拼成一条启动参数，单独导出便于测试。 */
+export function disableFeaturesArg() {
+  return `--disable-features=${DISABLED_FEATURES.join(',')}`;
+}
+
+/** 三种启动模式：隔离桌面（默认）/ 纯无头（兜底）/ 用户桌面有头（演示）。 */
+export const LAUNCH_MODES = ['isolated', 'headless', 'visible'];
+
+/**
+ * 隔离模式下窗口外框比视口大的余量（浏览器 UI：标签栏、地址栏、边框）。
+ * 只是首次近似，`Session` 会按实测内框做一次自适应修正。
+ */
+export const FRAME_PAD_X = 16;
+export const FRAME_PAD_Y = 150;
+
+/** 有头模式（隔离/可见）才需要的参数。 */
+const HEADED_FLAGS = [
+  '--force-device-scale-factor=1',
+  '--disable-backgrounding-occluded-windows',
+  '--disable-renderer-backgrounding',
+  '--disable-background-timer-throttling',
+  '--deny-permission-prompts',
+  '--disable-prompt-on-repost',
+  // 内置登录窗口里用户可能输入密码；不要让 Chrome 弹"保存密码"提示。
+  // 临时 profile 关闭即删，存了也没用，而且会让人误以为 Ipsenav 在保存密码。
+  '--disable-save-password-bubble',
+  // Chrome for Testing 启动时会在窗口顶部挂一条"仅适用于自动测试"的横幅（标准版 Chrome 没有）。
+  // 登录窗口是给人用的，这条横幅只会让人以为工具在做什么奇怪的事；2023-11 起 Chromium 重新
+  // 支持这个开关专门用来关掉它（对标准版 Chrome 无效，无副作用）。见 docs/04-decisions.md D29。
+  '--disable-infobars',
+];
+
+const WINDOWS_CANDIDATES = [
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  path.join(process.env.LOCALAPPDATA ?? '', 'Google\\Chrome\\Application\\chrome.exe'),
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+];
+
+const POSIX_CANDIDATES = [
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+  '/snap/bin/chromium',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Chromium.app/Contents/MacOS/Chromium',
+];
+
+/** 找一个可用的 Chromium 系浏览器。 */
+export function findChrome() {
+  const explicit = env('CHROME');
+  if (explicit && existsSync(explicit)) return explicit;
+
+  const candidates = process.platform === 'win32' ? WINDOWS_CANDIDATES : POSIX_CANDIDATES;
+  for (const candidate of candidates) {
+    if (candidate && existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+/**
+ * 决定本次用什么模式。
+ *
+ * 优先级：显式 `mode` > `headless` 兼容参数 > `IPSENAV_LAUNCH_MODE` > 平台默认
+ * （Windows 且宿主可用 → isolated；其它 → headless）。
+ *
+ * @param {{mode?: string, headless?: boolean}} [options]
+ */
+export function resolveLaunchMode({ mode, headless } = {}) {
+  if (mode) {
+    if (!LAUNCH_MODES.includes(mode)) throw new Error(`未知启动模式: ${mode}（可用 ${LAUNCH_MODES.join(' / ')}）`);
+    return mode;
+  }
+  if (headless === true) return 'headless';
+  if (headless === false) return 'visible';
+
+  const fromEnv = env('LAUNCH_MODE');
+  if (fromEnv) {
+    if (!LAUNCH_MODES.includes(fromEnv)) throw new Error(`${envLabel('LAUNCH_MODE')} 无效: ${fromEnv}`);
+    return fromEnv;
+  }
+
+  if (process.platform === 'win32' && desktopHostSupport().available) return 'isolated';
+  return 'headless';
+}
+
+/**
+ * 拼启动参数（单独导出便于测试，不启动浏览器）。
+ * @param {{mode?: string, width?: number, height?: number, profileDir?: string, extensions?: string[], extensionRuntime?: boolean}} [options]
+ */
+export function buildArgs({
+  mode = 'headless',
+  width = 1280,
+  height = 800,
+  profileDir,
+  extensions = [],
+  extensionRuntime = false,
+} = {}) {
+  const args = [
+    '--remote-debugging-port=0',
+    ...(profileDir ? [`--user-data-dir=${profileDir}`] : []),
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-default-apps',
+    '--disable-sync',
+    ...(extensionRuntime ? ['--enable-unsafe-extension-debugging'] : []),
+    ...(extensions.length > 0
+      ? [`--load-extension=${extensions.join(',')}`]
+      : extensionRuntime
+        ? []
+        : ['--disable-extensions']),
+    '--disable-component-update',
+    '--mute-audio',
+    '--no-service-autorun',
+    '--remote-allow-origins=*',
+    disableFeaturesArg(),
+  ];
+
+  if (mode === 'headless') {
+    args.push(`--window-size=${width},${height}`);
+  } else {
+    args.push(...HEADED_FLAGS);
+    args.push(`--window-size=${width + FRAME_PAD_X},${height + FRAME_PAD_Y}`);
+  }
+  args.push('--window-position=0,0');
+
+  if (automationFlagActive()) args.push(AUTOMATION_FLAG);
+  if (mode === 'headless') args.push('--headless=new');
+  if (process.platform === 'linux') args.push('--password-store=basic');
+  args.push('about:blank');
+  return args;
+}
+
+/**
+ * 启动一个独立实例，返回 CDP 连接信息。
+ *
+ * `profile: "<name>"` 时使用 `profiles/<name>/` 并跨会话保留（登录态、扩展存储）；
+ * 不传时用 `profiles/temp/run-*`，关闭即删——默认行为与 v0.11 一致。
+ *
+ * `reuseProfileDir` 只给崩溃恢复用：沿用已经存在的目录（一次性会话也保住
+ * localStorage / 持久 cookie），并先清掉上次被杀留下的 Chrome 单例文件。
+ *
+ * @param {{mode?: string, headless?: boolean, width?: number, height?: number, chromePath?: string, profile?: string, reuseProfileDir?: string}} options
+ */
+export async function launchChrome({
+  mode,
+  headless,
+  width = 1280,
+  height = 800,
+  chromePath,
+  extensions = [],
+  extensionRuntime = false,
+  profile,
+  reuseProfileDir,
+} = {}) {
+  const binary = chromePath ?? findChrome();
+  if (!binary) {
+    throw new Error(`找不到 Chrome/Chromium。设置 ${envLabel('CHROME')} 指向可执行文件。`);
+  }
+
+  const requestedMode = resolveLaunchMode({ mode, headless });
+  let finalMode = requestedMode;
+  let fallbackReason = null;
+
+  // 隔离桌面不可用时：默认路径降级到无头并明确告警；显式要求则硬失败，
+  // 绝不"悄悄"退化成另一个环境（那会让页面的 UA/屏幕在无提示的情况下变掉）。
+  if (requestedMode === 'isolated') {
+    const support = desktopHostSupport();
+    if (!support.available) {
+      const explicitlyRequested =
+        mode === 'isolated' || env('LAUNCH_MODE') === 'isolated';
+      if (explicitlyRequested) {
+        throw new Error(`要求隔离桌面但不可用：${support.reason}`);
+      }
+      fallbackReason = support.reason;
+      process.emitWarning(`隔离桌面不可用，回退到 headless：${support.reason}`, 'IpsenavLaunchWarning');
+      finalMode = 'headless';
+    }
+  }
+
+  // 命名 profile：固定目录 + 锁，跨会话保留；否则一次性临时目录（默认）。
+  // reuseProfileDir 只由崩溃恢复传入：沿用原目录，别把还活着的磁盘态丢掉。
+  let profileDir;
+  let profileLock = null;
+  let persistent = false;
+  let profileName = null;
+  const recovering = Boolean(reuseProfileDir);
+  if (profile) {
+    profileName = normalizeProfileName(profile);
+    profileDir = resolveProfileDir(profileName);
+    await mkdir(profileDir, { recursive: true });
+    profileLock = await acquireProfileLock(profileDir, { name: profileName });
+    persistent = true;
+    // 持久目录里可能留着上次的端口号；不清掉会让本次启动读到旧端口、连错实例。
+    // 恢复时还要清 Singleton 文件——上次是被强杀的，Chrome 会以为目录仍被占用。
+    await rm(path.join(profileDir, 'DevToolsActivePort'), { force: true }).catch(() => {});
+    if (recovering) await clearStaleChromeArtifacts(profileDir);
+  } else if (recovering) {
+    profileDir = reuseProfileDir;
+    await mkdir(profileDir, { recursive: true });
+    await clearStaleChromeArtifacts(profileDir);
+  } else {
+    await mkdir(TEMP_PROFILES_DIR, { recursive: true });
+    await sweepStaleProfiles();
+    profileDir = await mkdtemp(path.join(TEMP_PROFILES_DIR, 'run-'));
+  }
+  const args = buildArgs({ mode: finalMode, width, height, profileDir, extensions, extensionRuntime });
+
+  let proc = null;
+  let host = null;
+  let stderr = '';
+
+  if (finalMode === 'isolated') {
+    try {
+      host = await launchOnDesktop({ binary, args, profileDir });
+    } catch (error) {
+      // 宿主没起来时 profile 目录已经建了，别把它留成"看似活跃"的残留。
+      await disposeProfile({ profileDir, persistent, lock: profileLock });
+      throw error;
+    }
+  } else {
+    proc = spawn(binary, args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    proc.stderr?.on('data', (chunk) => {
+      stderr += chunk.toString().slice(0, 4000);
+    });
+    proc.on('error', (error) => {
+      stderr += `\nspawn error: ${error.message}`;
+    });
+  }
+
+  const portFile = path.join(profileDir, 'DevToolsActivePort');
+  const deadline = Date.now() + 25000;
+  let port = null;
+  let wsPath = '/devtools/browser';
+
+  while (Date.now() < deadline) {
+    if (existsSync(portFile)) {
+      const content = await readFile(portFile, 'utf8').catch(() => '');
+      const lines = content.split('\n').map((line) => line.trim());
+      const first = lines[0];
+      if (first && /^\d+$/.test(first)) {
+        port = Number(first);
+        if (lines[1]?.startsWith('/devtools/')) wsPath = lines[1];
+        break;
+      }
+    }
+    await sleep(50);
+  }
+
+  if (!port) {
+    await host?.stop().catch(() => {});
+    await killChromeProcesses(profileDir);
+    await disposeProfile({ profileDir, persistent, lock: profileLock });
+    throw new Error(`等待 DevToolsActivePort 超时。stderr: ${stderr.split('\n').slice(-3).join(' ')}`);
+  }
+
+  const browserWsUrl = `ws://127.0.0.1:${port}${wsPath}`;
+
+  const close = async () => {
+    try {
+      const cdp = new CDP(browserWsUrl);
+      await cdp.connect(3000);
+      await cdp.send('Browser.close');
+      await cdp.close();
+    } catch {
+      // 浏览器可能已经退出
+    }
+
+    const stopped = await waitPortGone(port, 6000);
+    if (!stopped) {
+      await killChromeProcesses(profileDir);
+      await waitPortGone(port, 3000);
+    }
+
+    // 桌面宿主：正常路径下 Browser.close 已经带走浏览器，这里只收尾句柄与桌面对象。
+    await host?.stop().catch(() => {});
+
+    // Chrome 的 launcher 进程需要 BREAKAWAY_OK 才能拉起渲染进程，因此真正的浏览器进程
+    // 可能已经脱离我们的 Job；按 profile 命令行兜底收一次，确保 rm 不会撞上仍在关机的进程。
+    if (host) await killChromeProcesses(profileDir);
+
+    try {
+      proc?.kill();
+    } catch {
+      // 父进程通常早已退出
+    }
+
+    await disposeProfile({ profileDir, persistent, lock: profileLock });
+  };
+
+  /**
+   * 崩溃恢复专用：放弃当前浏览器，但**保留 profile 目录**（临时目录也不删），
+   * 并释放锁，好让同一进程立刻用同一个目录重新启动。
+   * 与 close() 的区别只在这个"保留 vs 删除"，进程收尾步骤一致。
+   */
+  const abandon = async () => {
+    try {
+      await host?.stop();
+    } catch {
+      // 宿主可能已经退出
+    }
+    try {
+      proc?.kill();
+    } catch {
+      // 父进程通常早已退出
+    }
+    await killChromeProcesses(profileDir);
+    await waitPortGone(port, 3000);
+    await clearStaleChromeArtifacts(profileDir);
+    try {
+      await profileLock?.release?.();
+    } catch {
+      // 锁可能已经不在了
+    }
+    return { profileDir };
+  };
+
+  return {
+    proc,
+    host,
+    port,
+    browserWsUrl,
+    profileDir,
+    profile: persistent
+      ? { name: profileName, persistent: true, dir: profileDir }
+      : { name: null, persistent: false, dir: profileDir },
+    close,
+    abandon,
+    binary,
+    mode: finalMode,
+    requestedMode,
+    fallbackReason,
+    desktop: host?.desktop ?? null,
+    extensions: [...extensions],
+  };
+}
+
+/**
+ * 收尾 profile 目录：临时目录删掉，命名 profile 留着（登录态就在里面），只删端口文件并放锁。
+ * 启动失败与正常关闭共用，避免两条路径行为不一致。
+ */
+async function disposeProfile({ profileDir, persistent, lock }) {
+  if (persistent) {
+    await rm(path.join(profileDir, 'DevToolsActivePort'), { force: true }).catch(() => {});
+    await lock?.release?.().catch(() => {});
+    return;
+  }
+  await rmWithRetry(profileDir);
+}
+
+/** 端口不再响应即视为已退出。 */
+async function waitPortGone(port, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 500);
+      const response = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: controller.signal });
+      clearTimeout(timer);
+      if (!response.ok) return true;
+    } catch {
+      return true;
+    }
+    await sleep(150);
+  }
+  return false;
+}
+
+/**
+ * 兜底：只杀命令行里带我们这个 profileDir 的进程——
+ * 等价于"只关我们自己的那一个实例"，不会碰用户正在用的 Chrome。
+ *
+ * 崩溃恢复、cleanup 与测试都复用它；POSIX 上按命令行匹配（pkill -f）。
+ * 找不到 pkill 时静默返回，让调用方继续走端口判断。
+ */
+export async function killChromeProcesses(profileDir) {
+  if (process.platform === 'win32') {
+    const escaped = profileDir.replace(/'/g, "''");
+    const script = `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*${escaped}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
+    await new Promise((resolve) => {
+      try {
+        const child = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {
+          stdio: 'ignore',
+          windowsHide: true,
+        });
+        child.once('exit', resolve);
+        child.once('error', resolve);
+      } catch {
+        resolve();
+      }
+    });
+    return;
+  }
+  await new Promise((resolve) => {
+    try {
+      const child = spawn('pkill', ['-f', '--', profileDir], { stdio: 'ignore' });
+      child.once('exit', resolve);
+      child.once('error', resolve);
+    } catch {
+      resolve();
+    }
+  });
+}
+
+/**
+ * 会话异常退出（进程被强杀等）可能留下临时 profile 目录。
+ *
+ * 只清 `<PROFILES_DIR>/temp/run-*` 和 v0.11 及更早版本的遗留 `<PROFILES_DIR>/run-*`：
+ * 命名 profile 里存的是登录态，**任何情况下都不能当残留删掉**。
+ * 超过 10 分钟说明没有活跃浏览器占用，顺手清掉。
+ */
+export async function sweepStaleProfiles(maxAgeMs = 10 * 60 * 1000) {
+  const cutoff = Date.now() - maxAgeMs;
+  const sweepDir = async (root, onlyTempNames) => {
+    let entries = [];
+    try {
+      entries = await readdir(root, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (onlyTempNames && !entry.name.startsWith('run-')) continue;
+      const dir = path.join(root, entry.name);
+      try {
+        const info = await stat(dir);
+        if (info.mtimeMs > cutoff) continue;
+      } catch {
+        continue;
+      }
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+    }
+  };
+
+  await sweepDir(TEMP_PROFILES_DIR, true);
+  // 老版本把临时目录直接放在 profiles/ 下；命名 profile 不会以 run- 开头（见 profile.js 校验）。
+  await sweepDir(PROFILES_DIR, true);
+}
+
+async function rmWithRetry(dir) {  // Windows 上 Chrome 退出后句柄可能还会占用一两秒，给足重试窗口。
+  for (let i = 0; i < 20; i += 1) {
+    try {
+      await rm(dir, { recursive: true, force: true, maxRetries: 2 });
+      return true;
+    } catch {
+      await sleep(300);
+    }
+  }
+  return false;
+}

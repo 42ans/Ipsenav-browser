@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ipsenav Drag</title>
+    <style>
+      html, body { margin: 0; background: #0d1117; color: #e6edf3; font: 15px system-ui, sans-serif; }
+      #track { position: relative; height: 260px; margin: 80px; border: 1px dashed #30363d; border-radius: 10px; background: #11161d; }
+      #knob {
+        position: absolute; left: 20px; top: 92px; width: 76px; height: 76px; border-radius: 50%;
+        background: #1f6feb; border: 2px solid #58a6ff; cursor: grab;
+      }
+      #status { padding: 0 80px; color: #8b949e; font-size: 13px; white-space: pre; }
+    </style>
+  </head>
+  <body>
+    <div id="track"><div id="knob" role="button" tabindex="0" aria-label="拖动圆点"></div></div>
+    <div id="status">拖动圆点</div>
+    <script>
+      // 指针式拖拽（不是 HTML5 DnD）：mousedown → mousemove×N → mouseup。
+      const knob = document.getElementById('knob');
+      const status = document.getElementById('status');
+      window.__drag = { down: 0, moves: 0, up: 0, dx: 0, dy: 0, buttonsSeen: [] };
+      let start = null;
+
+      knob.addEventListener('mousedown', (event) => {
+        start = { x: event.clientX, y: event.clientY, left: parseFloat(knob.style.left || '20') };
+        window.__drag.down += 1;
+        window.__drag.buttonsSeen.push(event.buttons);
+      });
+      addEventListener('mousemove', (event) => {
+        if (!start) return;
+        window.__drag.moves += 1;
+        if (event.buttons) window.__drag.buttonsSeen.push(event.buttons);
+        const dx = event.clientX - start.x;
+        const dy = event.clientY - start.y;
+        window.__drag.dx = dx;
+        window.__drag.dy = dy;
+        knob.style.left = `${start.left + dx}px`;
+        knob.style.top = `${92 + dy}px`;
+        status.textContent = `拖动中 dx=${dx} dy=${dy} moves=${window.__drag.moves}`;
+      });
+      addEventListener('mouseup', () => {
+        if (!start) return;
+        start = null;
+        window.__drag.up += 1;
+        status.textContent = `已松开 dx=${window.__drag.dx} dy=${window.__drag.dy}`;
+      });
+    </script>
+  </body>
+</html>

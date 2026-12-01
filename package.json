@@ -1,0 +1,29 @@
+{
+  "name": "ipsenav",
+  "version": "0.17.0",
+  "type": "module",
+  "description": "Ipsenav: a human-equivalent browser I/O layer for LLMs",
+  "bin": {
+    "ipsenav": "./src/cli.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "src",
+    "docs",
+    "fixtures",
+    "extensions",
+    "scripts",
+    "runtime.json",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "demo": "node src/cli.js demo",
+    "doctor": "node src/cli.js doctor",
+    "self-check": "node scripts/self-check.js",
+    "trace-report": "node scripts/trace-report.js",
+    "fingerprint-audit": "node scripts/fingerprint-audit.js"
+  }
+}

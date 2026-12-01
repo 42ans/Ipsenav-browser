@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>iframe 测试</title>
+<style>
+  body { font: 16px/1.5 sans-serif; margin: 40px; }
+  iframe { width: 520px; height: 220px; border: 1px solid #cbd5e1; }
+</style>
+</head>
+<body>
+  <h1>iframe 测试</h1>
+  <p id="outer-status">外层</p>
+  <iframe id="frame" title="inner" srcdoc="<!doctype html><html><body style='font:16px sans-serif;margin:20px'>
+    <p id='inner-status'>内层</p>
+    <button id='inner-button' style='padding:12px 20px' onclick=&quot;this.dataset.clicked='1';document.getElementById('inner-status').textContent='内层已点击'&quot;>帧内按钮</button>
+    <script>window.__innerEvents = 0;</script>
+  </body></html>"></iframe>
+  <script>
+    window.__frameClicks = 0;
+    document.getElementById('frame').addEventListener('load', () => {
+      const inner = document.getElementById('frame').contentDocument;
+      inner.getElementById('inner-button').addEventListener('click', () => { window.__frameClicks += 1; });
+    });
+  </script>
+</body>
+</html>
