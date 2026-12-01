@@ -100,6 +100,7 @@ export class Session {
         chromePath: chrome.binary,
         extensions: preparedExtensions.map((item) => item.dir),
         extensionRuntime: options.extensionRuntime,
+        incognito: options.incognito === true,
         profile: options.profile,
       },
     });
@@ -122,12 +123,20 @@ export class Session {
     extensionRuntime = false,
     allowUntrustedExtensions = false,
     chromeVersion,
+    incognito = false,
     recover = true,
     launchOptions,
   }) {
     this.chrome = chrome;
     this.mode = mode ?? chrome?.mode ?? (headless === false ? 'visible' : 'headless');
     this.headless = this.mode === 'headless';
+    /**
+     * 无痕会话（登录窗口用）：页面跑在 CDP 的 OTR browser context 里，
+     * cookie / 缓存 / 历史只在内存，关闭即灭（见 D30）。
+     */
+    this.incognito = incognito === true;
+    /** 无痕上下文的 id；非无痕为 null。读 cookie 时要按它取，否则读到的是默认上下文。 */
+    this.browserContextId = null;
     this.width = width;
     this.height = height;
     this.extensions = extensions;
@@ -207,7 +216,15 @@ export class Session {
     const version = await this.cdp.send('Browser.getVersion');
     this.browser = { product: version.product, revision: version.revision, protocolVersion: version.protocolVersion };
 
-    const created = await this.cdp.send('Target.createTarget', { url: 'about:blank' });
+    // 无痕会话：页面放进 CDP 的 OTR browser context。--incognito 标志管不到我们新建的
+    // target（它总是落在默认上下文），所以这里显式建上下文（D30）。
+    let targetParams = { url: 'about:blank' };
+    if (this.incognito) {
+      const { browserContextId } = await this.cdp.send('Target.createBrowserContext');
+      this.browserContextId = browserContextId;
+      targetParams = { ...targetParams, browserContextId };
+    }
+    const created = await this.cdp.send('Target.createTarget', targetParams);
     this.targetId = created.targetId;
     const attached = await this.cdp.send('Target.attachToTarget', { targetId: this.targetId, flatten: true });
     this.pageSession = attached.sessionId;
@@ -590,6 +607,7 @@ export class Session {
     this.cdp = null;
     this.pageSession = null;
     this.targetId = null;
+    this.browserContextId = null;
 
     const fresh = await launchChrome({ ...this.launchOptions, reuseProfileDir });
     this.chrome = fresh;
@@ -1515,6 +1533,11 @@ export class Session {
       if (this.targetId) await this.send('Target.closeTarget', { targetId: this.targetId }, undefined);
     } catch {
       // ignore
+    }
+    // 无痕上下文：显式销毁，cookie/缓存/历史立刻消失，不必等浏览器进程退出。
+    if (this.browserContextId) {
+      await this.cdp?.send('Target.disposeBrowserContext', { browserContextId: this.browserContextId }).catch(() => {});
+      this.browserContextId = null;
     }
     await this.cdp?.close().catch(() => {});
     await this.chrome.close().catch(() => {});

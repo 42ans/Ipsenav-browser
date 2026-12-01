@@ -153,6 +153,7 @@ export async function serve({ input = process.stdin, output = process.stdout } =
         profile,
         startedAt,
         mode: session.mode,
+        incognito: session.incognito,
         browser: session.browser,
         desktop: session.chrome.desktop ?? null,
       };

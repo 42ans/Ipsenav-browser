@@ -10,8 +10,11 @@
  * 用户只需要在里面正常登录一次。与扩展导出（D27）的区别是：不用装扩展、不用倒文件，
  * 代价是窗口必须可见（只在这一步占用用户桌面）。
  *
- * "无痕"的落地：窗口用 `profiles/temp/run-*` 一次性 profile，关闭即删——不写用户日常
- * Chrome、不留历史、不留密码。本模块只读 cookie；密码框里输入的内容从未经过我们。
+ * "无痕"的落地（两层）：页面跑在 CDP 的 OTR browser context 里（`--incognito` 标志管不到
+ * 我们新建的 target，它总落在默认上下文，见 D30），cookie / 缓存 / 历史只在内存，关闭窗口时
+ * 上下文被显式销毁；profile 仍是 `profiles/temp/run-*` 一次性目录，关闭时整目录删除
+ * （崩溃残留由 `sweepStaleProfiles` 10 分钟后清）。不写用户日常 Chrome、不留历史、不留密码。
+ * 本模块只读 cookie；密码框里输入的内容从未经过我们。
  */
 
 import path from 'node:path';
@@ -44,6 +47,8 @@ export async function openLoginBrowser({ chromePath, width, height, startUrl, mo
     width: width ?? LOGIN_WINDOW.width,
     height: height ?? LOGIN_WINDOW.height,
     chromePath,
+    // 无痕：cookie/缓存/历史只在内存里，关窗即灭；不落磁盘，不碰用户日常 Chrome。
+    incognito: true,
     // 登录窗口不是任务会话：崩了/被关了就重开，不要在同一个临时目录上做恢复。
     recover: false,
   });
@@ -66,7 +71,9 @@ export async function openLoginBrowser({ chromePath, width, height, startUrl, mo
 export async function captureLoginCookies(session) {
   let raw;
   try {
-    ({ cookies: raw } = await session.cdp.send('Storage.getCookies'));
+    // 无痕窗口的 cookie 在 OTR 上下文里；不带 contextId 读到的是默认上下文（会是空的）。
+    const params = session.browserContextId ? { browserContextId: session.browserContextId } : {};
+    ({ cookies: raw } = await session.cdp.send('Storage.getCookies', params));
   } catch (error) {
     throw new IpsenavError(
       Codes.SESSION_LOST,

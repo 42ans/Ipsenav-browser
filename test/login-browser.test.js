@@ -28,7 +28,7 @@ const pinned = existsSync(repoCacheDir) ? await resolvePinnedChrome({ cacheDir: 
 const chromePath = pinned?.path;
 
 const { Session } = await import('../src/session.js');
-const { captureLoginCookies } = await import('../src/login-browser.js');
+const { captureLoginCookies, openLoginBrowser } = await import('../src/login-browser.js');
 const { importLoginState } = await import('../src/login-state.js');
 const { IpsenavClient } = await import('../src/sdk.js');
 
@@ -37,7 +37,7 @@ const CLI = path.join(ROOT, 'src', 'cli.js');
 let server;
 let base;
 
-/** 模拟"用户已登录"的站点：/set 种两个 cookie，/echo 回显 cookie。 */
+/** 模拟"用户已登录"的站点：/set 种两个 session cookie，/set-persist 种一个持久 cookie，/echo 回显 cookie。 */
 test.before(async () => {
   server = http.createServer((request, response) => {
     if (request.url === '/set') {
@@ -46,6 +46,14 @@ test.before(async () => {
         'Set-Cookie': ['lb=1; Path=/', 'lb2=2; Path=/'],
       });
       response.end('<!doctype html><title>set</title><p>cookie set</p>');
+      return;
+    }
+    if (request.url === '/set-persist') {
+      response.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Set-Cookie': ['lp=1; Max-Age=3600; Path=/'],
+      });
+      response.end('<!doctype html><title>persist</title><p>persistent cookie set</p>');
       return;
     }
     response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -88,6 +96,53 @@ test('捕获：从登录窗口读到 cookie，写进 profile 后目标会话可�
     assert.equal(existsSync(tempDir), false, '登录窗口关闭后临时目录应删除');
   } finally {
     await login.close().catch(() => {});
+  }
+});
+
+test('登录窗口无痕：页面在 OTR 上下文里，窗口里的登录态不会写进 profile', async () => {
+  const login = await openLoginBrowser({ mode: 'headless', chromePath, startUrl: `${base}/set` });
+  const tempDir = login.chrome.profileDir;
+  try {
+    assert.equal(login.incognito, true);
+    assert.ok(login.browserContextId, '无痕会话应有 OTR browser context');
+    assert.equal((await captureLoginCookies(login)).cookies.length, 2, '无痕上下文里仍读得到 cookie（复制依赖它）');
+  } finally {
+    await login.close();
+  }
+  assert.equal(existsSync(tempDir), false, '关闭后临时目录应删除');
+  assert.equal(login.browserContextId, null, '关闭后上下文的 id 应清掉');
+
+  // 判据不是"参数带了就算"：无痕写进同一个命名 profile 的持久 cookie，重开普通会话不应可见。
+  const otr = await Session.open({ profile: 'lb-otr', mode: 'headless', chromePath, incognito: true });
+  try {
+    await otr.navigate(`${base}/set-persist`);
+    assert.equal((await captureLoginCookies(otr)).cookies.length, 1);
+  } finally {
+    await otr.close();
+  }
+
+  const reopened = await Session.open({ profile: 'lb-otr', mode: 'headless', chromePath });
+  try {
+    await reopened.navigate(`${base}/echo`);
+    assert.doesNotMatch(await reopened.eval('document.body.innerText'), /lp=1/, '无痕窗口的 cookie 不应留在 profile 里');
+  } finally {
+    await reopened.close();
+  }
+
+  // 对照组：普通会话写同一 profile，重开后读得到——证明上面"读不到"是无痕造成的。
+  const plain = await Session.open({ profile: 'lb-otr', mode: 'headless', chromePath });
+  try {
+    await plain.navigate(`${base}/set-persist`);
+  } finally {
+    await plain.close();
+  }
+
+  const verify = await Session.open({ profile: 'lb-otr', mode: 'headless', chromePath });
+  try {
+    await verify.navigate(`${base}/echo`);
+    assert.match(await verify.eval('document.body.innerText'), /lp=1/, '普通会话的 cookie 应保留（对照组）');
+  } finally {
+    await verify.close();
   }
 });
 
