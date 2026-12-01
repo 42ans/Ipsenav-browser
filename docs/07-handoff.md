@@ -144,6 +144,16 @@ README.md
 - 改动前先读相关文档，保持 `docs/` 与实现同步；
 - 如果发现文档与实现冲突，**以文档为准先讨论**，不要静默改契约。
 
+## 版本管理
+
+仓库根即本目录（`<repo>`），分支 `main`，2026-12-01 建立首个提交（120 个文件，`chore: 初始化仓库（Ipsenav 0.17.0）`），尚无远程。
+
+- **绝不入库**：`.ipsenav/`（下载的 Chrome、`profiles/` 里是**真实登录 Cookie**）、`out/`、`node_modules/`、`*.log`；规则在 `.gitignore`，提交前用 `git status --short` 自查。
+- **行尾统一 LF**：`core.autocrlf=false` + `.gitattributes`（`* text=auto eol=lf`）。Windows 上被 PowerShell 写过的文件会带 CRLF，提交前 `git diff --stat` 若出现整文件重写，先 `git add --renormalize .`。
+- **提交粒度**：一个提交一件事，实现与文档尽量分开；提交信息中文，一行摘要 + 需要时列表正文。
+- **提交身份**：仓库级占位 `Ipsenav Dev <dev@ipsenav.local>`；接远程仓库前换成真实身份（`git config user.name/user.email`）。
+- git 可执行文件在 `C:\Program Files\Git\cmd`，已加入用户 PATH，新开终端直接 `git` 可用。
+
 ## 交接自检
 
 接手后，你应该能回答：
