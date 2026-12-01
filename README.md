@@ -26,7 +26,7 @@
 >
 > v0.16 登录态导入：装一次扩展 `extensions/login-export`，点一下把**你日常 Chrome** 里已登录站点的 cookie 导出；`ipsenav login --profile <name>` 写进我们自己的 profile，之后 AI 不需要密码、也不需要接管你的窗口。直连/复制 profile 两条路已被 Chrome 封死（v20 App-Bound + 136+ 默认目录禁调试，实测 503 条 → 0 条可读），见 D27。
 >
-> v0.17 内置登录窗口：不想装扩展时，`ipsenav login --profile <name> --browser` 打开一个我们自己的**可见临时浏览器**（关闭即删），你在里面正常登录，回车后只把 cookie 复制进持久 profile；密码只输入给网站，Ipsenav 不读也不存。RPC 走 `login.begin` / `login.commit` / `login.cancel`，供宿主做"登录 + 完成"两个按钮。见 D28。
+> v0.17 内置登录窗口：不想装扩展时，`ipsenav login --profile <name> --browser` 打开一个我们自己的**可见无痕浏览器**（OTR 上下文，关闭即销毁并删临时目录），你在里面正常登录，回车后只把 cookie 复制进持久 profile；密码只输入给网站，Ipsenav 不读也不存。RPC 走 `login.begin` / `login.commit` / `login.cancel`，供宿主做"登录 + 完成"两个按钮。见 D28/D30。
 
 > v0.7 修正：默认不再跑 `--headless`，而是让 Chrome **真有窗口**、跑在 Windows 的一个非输入桌面（隔离桌面）上——内核按有头渲染，窗口从不参与你屏幕的合成。详见 [docs/mvp.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/mvp.md) 与 [docs/08-fingerprint.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/08-fingerprint.md)。
 
@@ -84,7 +84,7 @@ README.md → docs/07-handoff.md → docs/01-goal.md → docs/02-architecture.md
 - **OCR（v0.10）**：Windows 用系统 WinRT（离线零安装），其它平台用 `IPSENAV_OCR_CMD`；`observe({level:"ocr"})` 返回行/词坐标，`focus + ocr` 的 `ocrMatches` 可直接 `click`；默认不自动开启；
 - **LLM observe（v0.11）**：`observe({level:"brief", task})` / `ipsenav ask`——确定性召回 ≤8KB 证据，模型只做自由文本摘要/分析；`candidates` 是代码登记的 ref，不解析模型输出；未配置 key 报 `UNSUPPORTED`；失败降级为摘录；
 - **持久 profile（v0.12）**：`--profile <name>` / `Session.open({profile})` / `IPSENAV_PROFILE` 让登录态与扩展数据跨会话保留；不给名字仍是一次性 `profiles/temp/run-*`；同名并发 `PROFILE_BUSY`，死锁自动接管；`profile list/rm`、`cleanup` 不碰登录态；
-- **登录态导入（v0.16 / v0.17）**：两种入口——扩展 `extensions/login-export` 把日常 Chrome 的已登录 cookie 导出，或 `login --browser` 在我们自己的可见临时窗口里登录后直接复制；`ipsenav login --profile <name>` 写进持久 profile（RPC `profile.importCookies` / `login.begin`+`login.commit`）；只导 cookie、不导密码；导入后源文件默认删除。**不 attach 用户浏览器、不复制 profile**——Chrome 136+ 默认目录禁调试端口，Chrome 127+ 的 v20 App-Bound 让复制品解不开（本机实测 503 → 0），见 D27/D28；
+- **登录态导入（v0.16 / v0.17）**：两种入口——扩展 `extensions/login-export` 把日常 Chrome 的已登录 cookie 导出，或 `login --browser` 在我们自己的**可见无痕窗口**（页面在 CDP 的 OTR 上下文，关闭即销毁）里登录后直接复制；`ipsenav login --profile <name>` 写进持久 profile（RPC `profile.importCookies` / `login.begin`+`login.commit`）；只导 cookie、不导密码；导入后源文件默认删除。**不 attach 用户浏览器、不复制 profile**——Chrome 136+ 默认目录禁调试端口，Chrome 127+ 的 v20 App-Bound 让复制品解不开（本机实测 503 → 0），见 D27/D28/D30；
 - **崩溃自愈（v0.13）**：浏览器被杀/崩溃后，下一次调用自动在同一 profile 上重启并回到中断前 URL；`act` 返回 `SESSION_LOST` + `executed:0`，**不自动重放步骤**；`recover:false` 可关，`session.recover` 可显式恢复；只恢复活跃标签，会话级 cookie/表单不恢复（D22）；
 - **缝合三批（v0.15）**：拟人（长距离过冲 + 小修正、步进非均匀；`trace-report` 的 `dt` 离散度 0.17 → 0.55）；契约（`extract`：fields/table/links/text，隔离世界、确定性、预算内截断；`observe({level:"compact"})`：只列可交互元素，≤60 节点）；身份（`vault`：凭据 DPAPI 加密存 `<state>/vault.json`，与 profile 分离，`fill({secret})` 执行时解密）；见 D24–D26；
 - 输入走 CDP（T0）：事件可信、不移动系统光标；T1/T2/T3 已否决（D14）；
@@ -119,7 +119,7 @@ node src/cli.js observe --url https://www.saucedemo.com/ --profile work   # 持�
 node src/cli.js profile list                 # 有哪些持久 profile、谁在用
 node src/cli.js profile rm work              # 删登录态（被占用时拒绝）
 cat ipsenav-login.json | node src/cli.js login --profile work   # 扩展导出的 cookie → 持久 profile（不用密码）
-node src/cli.js login --profile work --browser                 # 内置临时浏览器里登录 → 只复制 cookie（关闭即删）
+node src/cli.js login --profile work --browser                 # 内置无痕浏览器里登录 → 只复制 cookie（关闭即销毁上下文并删目录）
 node scripts/agent-demo.js    # observe → 决策 → act 循环（真实站点）
 node src/cli.js cleanup       # 清理临时 profile / 桌面宿主 / 通知区与开始菜单痕迹（不动持久 profile）
 ```

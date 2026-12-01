@@ -9,7 +9,7 @@
 | 项 | 值 |
 |---|---|
 | 版本 | `0.17.0`（内置登录窗口 + D23 旧名移除） |
-| 测试 | **174/174 通过**（2026-12-01 复验：`node --test --test-concurrency=4`，152s；默认并发在这台机器上同时起十几个 Chrome 会偶发 launch/崩溃观察超时，单文件都绿） |
+| 测试 | **175/175 通过**（2026-12-01 复验：`node --test --test-concurrency=4`，130s；默认并发在这台机器上同时起十几个 Chrome 会偶发 launch/崩溃观察超时，单文件都绿） |
 | 自检 | **29/29**（隔离桌面无可见窗口、崩溃恢复 1825ms） |
 | 运行时 | pinned Chrome for Testing **157.0.8103.38**，`.ipsenav/cache/.../chrome.exe` |
 | 状态 | 0 个我们自己的 chrome 进程、0 个持久 profile、`profiles/temp` 空、`out/` 11 个文件 |
@@ -18,8 +18,8 @@
 ### 两种登录入口（已完成，不要改扩展路径）
 
 1. **扩展导出**（不变）：`extensions/login-export` → `node src/cli.js login --profile work --file/stdin`。
-2. **内置窗口**：`node src/cli.js login --profile work --browser` → 可见临时 Chrome（`profiles/temp/run-*`，关闭即删）→ 用户登录 → 回车 → 只复制 cookie。
-   - RPC：`login.begin {profile, url?}` → `{loginId}`；`login.commit {loginId, replace?}`；`login.cancel {loginId}`。
+2. **内置窗口**：`node src/cli.js login --profile work --browser` → 可见**无痕** Chrome（页面在 CDP 的 OTR 上下文，`profiles/temp/run-*` 一次性目录，关闭即销毁上下文并删目录）→ 用户登录 → 回车 → 只复制 cookie。
+   - RPC：`login.begin {profile, url?}` → `{loginId, incognito}`；`login.commit {loginId, replace?}`；`login.cancel {loginId}`。
    - 无 cookie 时 `commit` 报错且**窗口保留**；成功才关窗。
    - session cookie 导入时改成 **30 天后过期**（`sessionConverted` 计数），否则关浏览器就丢。
    - 只导 cookie，不导 localStorage/IndexedDB，不读键盘输入，不存密码。
@@ -33,7 +33,7 @@
 | `src/cli.js` | `login` 两种入口（`--file/stdin` 与 `--browser`）、`doctor` |
 | `src/server.js` | JSON-RPC：`session.*`、`act`、`observe`、`extract`、`state`、`events`、`login.begin/commit/cancel` |
 | `src/sdk.js` | `IpsenavClient`（`loginBegin/loginCommit/loginCancel` 等） |
-| `test/login-browser.test.js` | 4 项：捕获→写入→关窗删目录、RPC 全链路、无 cookie 保留/取消、非交互拒绝 |
+| `test/login-browser.test.js` | 5 项：捕获→写入→关窗删目录、无痕上下文（OTR）、RPC 全链路、无 cookie 保留/取消、非交互拒绝 |
 | `docs/03-contract.md` | 登录态与 RPC 契约（"登录态导入（v0.16，内置窗口 v0.17）"） |
 | `docs/04-decisions.md` | D27（扩展导出）、D28（内置窗口）、D23（旧名已移除） |
 
@@ -235,6 +235,7 @@ dsh/ipsenav-browser/
 | `ipsenav_observe` | `outline` 11 节点、`compact` 5 个可交互元素、`thumb` + `saveTo` 落盘 JPEG 800×500 |
 | `ipsenav_extract` | `text` 拿到 `已提交：dsh@example.com`（提交确实生效） |
 | `ipsenav_login` | `begin` → visible 窗口（pinned 157.0.8103.38）；无 cookie 时 `commit` 报 `[INVALID_ARGUMENT]` 且窗口保留；`cancel` → `{cancelled:true}`，窗口与临时 profile 都清掉 |
+| 登录窗口无痕（2026-12-01） | 页面跑在 CDP 的 OTR 上下文（D30）：`begin` 返回 `incognito:true`；`Storage.getCookies({browserContextId})` 读到 cookie 后仍能导入；关闭销毁上下文并删临时目录。实测 `--incognito` 开关对 `Target.createTarget` 新建的 target 无效（关闭后 cookie 库里仍有 1 行），故改用 CDP 上下文（0 行） |
 | 真实站点登录态（2026-12-01） | www.42ans.com：用户在窗口里登录 → `commit` 导入 2 条 cookie（`verified 2`、`sessionConverted 1`）→ 新会话打开该站即为登录态（右上角用户菜单显示账号） |
 | 卸载清理 | `remove_bundle` 后插件 dispose 触发 `shutdown`：我们自己的 chrome 进程 0、`serve` 子进程 0 |
 | 图标 | 临时页里 36/64/128px、浅色与深色背景截图确认能解码、无裁切；**Plugin Manager 行内渲染未验证**（GUI 需要 `dsh web` 打印的带 token 的 URL，普通 `http://127.0.0.1:2026` 只回 "authentication required"） |
@@ -246,7 +247,7 @@ dsh/ipsenav-browser/
 - `ipsenav_act` 的步骤是**扁平**的（`{op:"click", selector:"#submit"}`），不是 `{target:{...}}`；描述里已写明。第一次按 `target` 写会误把 `text` 当定位文本（实测报 `TARGET_NOT_FOUND`）。
 - Ipsenav RPC 逐条串行：`act` 跑着时其它 Ipsenav 工具排队。
 - 同一 profile 单进程占用；`PROFILE_BUSY` 原样返回。
-- **可见窗口**：`ipsenav_login begin` 会在操作者桌面弹窗。验证时未经提醒弹过一次，用户当场要求不要打扰；`docs/07-handoff.md` 已把"用户没要求时不弹窗"写进禁令。
+- **可见窗口**：`ipsenav_login begin` 会在操作者桌面弹窗。验证时未经提醒弹过一次，用户当场要求不要打扰；`docs/07-handoff.md` 已把"用户没要求时不弹窗"写进禁令。窗口本身是无痕（OTR 上下文），但"无痕"不等于"不打扰"——弹窗仍然需要用户明确要求。
 - 站点登录态不一定全在 cookie：只复制 cookie、不复制 localStorage/IndexedDB；纯 JWT（存在 localStorage）的站点可能仍需重新登录（42ans.com 实测 cookie 足够）。
 
 ### 下一步（第二版）

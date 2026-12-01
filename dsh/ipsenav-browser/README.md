@@ -18,9 +18,9 @@
 
 ## 登录（不碰密码）
 
-1. 你明确要求登录后，智能体调用 `ipsenav_login {action:"begin"}`，弹出一个**可见的临时 Chrome 窗口**。
+1. 你明确要求登录后，智能体调用 `ipsenav_login {action:"begin"}`，弹出一个**可见的无痕 Chrome 窗口**（cookie、缓存、历史只进内存）。
 2. 你在窗口里自己登录需要的网站，登录完成后回复智能体。
-3. 智能体调用 `commit`：只读取该窗口的 cookie，写进持久 profile，然后关窗并删除临时目录。
+3. 智能体调用 `commit`：只读取该窗口的 cookie，写进持久 profile，然后关窗、销毁无痕上下文并删除临时目录。
 
 - 不读取、不保存用户名和密码；不复制 localStorage / IndexedDB；不碰你日常使用的 Chrome。
 - 没有捕获到 cookie 时 `commit` 会报错并**保留窗口**，可以登录完再提交。

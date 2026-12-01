@@ -234,7 +234,7 @@ RPC：`eval`、`script.add`、`script.remove`、`script.list`。CLI：`ipsenav e
 | CLI | `ipsenav login --profile <name> --browser` | 可见临时窗口；窗口关闭即删（不写日常 Chrome、不留历史）；需要交互终端 |
 | CLI | `--replace` | 导入前清空 profile 里已有 cookie；默认合并（同名/同路径/同域覆盖） |
 | RPC | `profile.importCookies {profile, text?, cookies?, replace?, mode?}` | `text` 为扩展导出的 JSON；也接受已归一化的 `cookies` 数组；只回统计，不回任何值 |
-| RPC | `login.begin {profile, chromePath?, url?}` | 打开内置窗口，返回 `{loginId, profile, startedAt, mode, browser}`；`url` 可指定起始页（默认本地提示页） |
+| RPC | `login.begin {profile, chromePath?, url?}` | 打开内置窗口（无痕上下文，见 D30），返回 `{loginId, profile, startedAt, mode, incognito, browser}`；`url` 可指定起始页（默认本地提示页） |
 | RPC | `login.commit {loginId, replace?}` | 读窗口 cookie 并写入 profile；成功即关窗；无 cookie 时报 `INVALID_ARGUMENT` 且**窗口保留**，可重试 |
 | RPC | `login.cancel {loginId}` | 关窗、丢弃；不写 profile |
 | 导出格式 | `{format:"ipsenav-login-export", version:1, browser, exportedAt, cookies:[...]}` | 裸数组也接受；单文件 ≤ **8MB**、≤ **8000** 条 |
@@ -245,7 +245,7 @@ RPC：`eval`、`script.add`、`script.remove`、`script.list`。CLI：`ipsenav e
 - 返回 `{imported, accepted, verified, domains, batches, sessionConverted, replaced, durationMs}`；`verified` 是导入后从浏览器读回并匹配上的条数（Chrome 按策略拒收会小于 `imported`）。内置窗口的 `login.commit` 另带 `dropped` / `duplicates` / `truncated` / `topDomains`。
 - 兼容 Cookie-Editor 之类扩展的**裸 JSON 数组**（字段相同：`domain/expirationDate/hostOnly/httpOnly/name/path/sameSite/secure/session/value`）；但更推荐本仓库的扩展：它只声明 `cookies` + `downloads` 与 `<all_urls>`，不联网。
 - 导入会短暂占用同名 profile；它正被其它会话打开时报 `PROFILE_BUSY`。CLI 的内置窗口会在此时提示"关掉后按回车重试"，不丢掉刚捕获的 cookie。
-- 内置窗口只会在**用户显式要求**时出现（`--browser` / `login.begin`），默认会话仍是隔离桌面，不弹窗；登录窗口用一次性 profile，关闭即整目录删除。
+- 内置窗口只会在**用户显式要求**时出现（`--browser` / `login.begin`），默认会话仍是隔离桌面，不弹窗；登录窗口的页面跑在 CDP 的无痕（OTR）上下文里，cookie/缓存/历史只在内存，关闭时销毁上下文并整目录删除一次性 profile（D30）。
 - 边界：只导 cookie，不导密码、localStorage、IndexedDB；导出 JSON/剪贴板是明文凭证，导入后要清理。内置窗口不读取任何键盘输入内容，只读 cookie。
 
 ## 会话恢复（v0.13）

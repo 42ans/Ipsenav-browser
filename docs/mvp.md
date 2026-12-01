@@ -392,7 +392,7 @@ JSON-RPC 请求（一行一条，NDJSON）：
 | 复制 profile 的实测（v0.16，反证） | 源 `Network/Cookies` 327,680B / **503 条 v20**；复制到新目录后同一 `chrome.exe` 启动：`Storage.getCookies` **0 条**，库文件字节数不变；junction（`mklink /J`）与 CfT 二进制结果相同 |
 | 登录窗口（v0.17） | 内置可见临时浏览器里 2 条 `Set-Cookie` → 回车/`commit` 后 **2/2 verified**，新会话页面收到 `lb=1; lb2=2`；窗口关闭后 `profiles/temp/run-*` 目录消失；CLI 在非交互终端明确拒绝 |
 | session cookie（v0.17） | 没有过期时间的 cookie 导入时改成 30 天后过期（`sessionConverted` 计数）；不改的话 Chrome 正常退出就会丢掉，重开 profile 等于没登录 |
-| 自动化测试 | **174 项全绿**，`node --test --test-concurrency=4` 约 152s（默认并发在这台 22 核机器上会同时起十几个 Chrome，偶发 `DevToolsActivePort` 超时/崩溃观察超时；单文件与 4 并发均稳定）。v0.17 新增 4 项 login-browser；2026-12-01 新增 1 项有头参数（`--disable-infobars`）、修掉一个测试端口偶发（Windows 动态端口从 1024 起，`listen(0)` 会撞上 Chrome 受限端口 → `ERR_UNSAFE_PORT`，改用 `test-support/listen.js` 的 `listenSafe`，一次全量曾因此挂 12 项）。v0.16 新增 6 项 login-state；v0.15 新增 16 项；v0.14 新增 8 项 identity；含 9 项崩溃恢复；focus / observe-focus / ocr 共 26 项；v0.11 的 LLM 路径按要求未写 mock 测试，已用真实 API 跑 4 个任务） |
+| 自动化测试 | **175 项全绿**，`node --test --test-concurrency=4` 约 130s（默认并发在这台 22 核机器上会同时起十几个 Chrome，偶发 `DevToolsActivePort` 超时/崩溃观察超时；单文件与 4 并发均稳定）。v0.17 新增 4 项 login-browser；2026-12-01 新增 1 项有头参数（`--disable-infobars`）、1 项登录窗口无痕（OTR 上下文，D30）、修掉一个测试端口偶发（Windows 动态端口从 1024 起，`listen(0)` 会撞上 Chrome 受限端口 → `ERR_UNSAFE_PORT`，改用 `test-support/listen.js` 的 `listenSafe`，一次全量曾因此挂 12 项）。v0.16 新增 6 项 login-state；v0.15 新增 16 项；v0.14 新增 8 项 identity；含 9 项崩溃恢复；focus / observe-focus / ocr 共 26 项；v0.11 的 LLM 路径按要求未写 mock 测试，已用真实 API 跑 4 个任务） |
 | 能力自检 | **29/29 通过**，约 30s（新增 焦点观察 / OCR 文字定位 / 崩溃恢复） |
 | 依赖 | 0（只用 Node 内置 `fetch` / `WebSocket` / `node:test`） |
 

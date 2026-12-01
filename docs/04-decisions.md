@@ -252,6 +252,16 @@
 - **验证**：`test/chrome-args.test.js` 增加用例（`isolated` / `visible` 带、`headless` 不带）；带参数直接启动的 CfT 窗口经截图确认横幅消失；插件新会话的 Chrome 命令行已确认带该参数（为不打扰用户，没有再弹一次登录窗口截图）。
 - **状态**：已定（v0.17.0 之后，2026-12-01）。
 
+### D30 · 登录窗口跑在无痕（OTR）上下文里
+
+- **决策**：登录窗口不再用普通 `Target.createTarget`，而是先 `Target.createBrowserContext` 拿一个 OTR 上下文，再在其中建页面（`Session.open({incognito:true})`，`src/session.js`）；`captureLoginCookies` 用 `Storage.getCookies({browserContextId})` 读该上下文；关闭时先 `Target.disposeBrowserContext` 再关浏览器，临时 profile 目录照旧整目录删除。
+- **理由**：用户要求"给用户转移登录态的那个浏览器用无痕且关闭即清理"。cookie 就是登录凭证，即使临时目录最终会删，运行期间也不该有落盘窗口。
+- **为什么不是 `--incognito` 开关（2026-12-01 实测）**：把 `--incognito` 加进启动参数后，真实命令行里确实有（`Get-CimInstance` 核对过），但 `Session` 自己 `Target.createTarget` 出来的页面总落在**默认（持久）上下文**。用 `node:sqlite` 读关闭后的 `Default/Network/Cookies`：带 `--incognito` 仍有 1 行，与无痕预期相反；换成 CDP 上下文后同一测法为 0 行（对照组：普通会话确实写 1 行）。`--incognito` 只影响 Chrome 自己开的初始窗口，管不到我们新建的 target，所以没有采用。
+- **边界**：OTR 上下文内的 cookie / 缓存 / 历史只在内存，浏览器退出后必消失，`disposeBrowserContext` 只是让它更早消失；localStorage/IndexedDB 同样只在内存，但本模块本来就只复制 cookie（D28）。
+- **未采用**：`--incognito` 开关（见上，对新建 target 无效）；"普通 profile + 关闭即删"（否决：运行期间 cookie 仍在盘上）。
+- **验证**：`test/login-browser.test.js` 新增用例——无痕窗口里读得到 2 条 cookie、`browserContextId` 非空、关闭后目录删除且 id 清空；同一 profile 用无痕写入**持久** cookie 后重开普通会话读不到（对照组：普通会话写入后重开读得到）。全量测试见 [mvp.md](mvp.md)。
+- **状态**：已定（v0.17.0 之后，2026-12-01）。
+
 ---
 
 ## 已否决
