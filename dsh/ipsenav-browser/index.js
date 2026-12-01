@@ -449,7 +449,7 @@ function createRuntime() {
         description:
           'Copy the user\'s real login state into the persistent profile without handling passwords. '
           + 'Only call this after the user explicitly asks to log in to a site. '
-          + '`begin` opens a visible temporary Chrome window (it never touches the user\'s own browser) and returns loginId; '
+          + '`begin` opens a visible incognito Chrome window (cookies stay in memory; it never touches the user\'s own browser) and returns loginId; '
           + 'ask the user to log in there and to reply when done, then call `commit`, which copies cookies only and closes the window. '
           + '`commit` with no cookies fails and keeps the window open for retry; `cancel` closes it without saving.',
         parameters: {
