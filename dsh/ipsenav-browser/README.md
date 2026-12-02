@@ -10,7 +10,7 @@
 | 工具 | 作用 |
 |---|---|
 | `ipsenav_state` | 当前 URL、标签、加载状态、对话框、下载、录屏状态 |
-| `ipsenav_observe` | 语义快照：`outline`（默认）/ `compact` / `focus` / `cursor` / `semantic` / `brief` / `ocr` / `thumb` / `region`；`thumb` / `region` 可加 `saveTo`（绝对路径）把截图落盘 |
+| `ipsenav_observe` | 语义快照：`outline`（默认）/ `compact` / `focus` / `cursor` / `semantic` / `brief` / `ocr` / `thumb` / `region`；找具体内容优先 `focus`（正则/角色/组合，只回命中），操作控件优先 `compact`；`maxChars` 可再压字符预算 |
 | `ipsenav_screenshot` | 截图落盘：视口 / 整页（`fullPage`）/ 单个元素（`selector`）/ 精确裁剪（`clip`）；回路径、格式、像素尺寸 |
 | `ipsenav_record` | 录屏成 `.webm`：`start` → 做页面动作 → `stop` 落盘；回路径、时长、尺寸、帧数 |
 | `ipsenav_act` | 一次调用执行一串动作原语（navigate / click / fill / key.text / waitFor / eval …），含 `tab.list/open/switch/close` 多标签步骤 |
@@ -18,6 +18,14 @@
 | `ipsenav_session` | 查看 / 打开 / 关闭浏览器会话（可换 profile） |
 | `ipsenav_extension` | 给会话浏览器装 / 列 / 卸 / 打开扩展：解压目录、`.zip`、`.crx`、32 位 Web Store ID；`pages` 报 popup/options；`popup` 打开真正的工具栏弹窗；第一次装会重开一次会话 |
 | `ipsenav_login` | 三步登录：`begin` 打开一个**可见**的无痕登录窗口 → 用户在里面登录 → `commit` 只复制 cookie 并关窗 |
+
+## 使用手册（skill）
+
+插件随包带一个 skill：**`ipsenav-browser`**。它不在每次请求里占上下文，只有模型判断"要操作浏览器"时才加载（DSH 的 skill 目录会列出它），内容是一份操作手册：默认循环、`focus` 正则/结构化查询、`compact + ref`、`extract` 读数据、`eval` 的边界、错误恢复、扩展与登录态。
+
+- 目录项由插件在启动时用 `ctx.skills.register(...)` 注册，文件在 [`skills/ipsenav-browser/SKILL.md`](skills/ipsenav-browser/SKILL.md)；改完手册要重载插件（或重启 DSH）才会读到新正文。
+- 工具描述只保留路由级信息并指向这个 skill；细节按需加载，避免把整本手册塞进每次请求。
+- 典型用法：模型先 `ipsenav_observe {focus:"登录|提交"}` 只取命中，再 `ipsenav_observe {level:"compact"}` 拿 ref，最后 `ipsenav_act` 按 ref 点；不再靠"按文本点"或 `eval` 里的 DOM 点击。
 
 ## 截图与录屏
 
@@ -69,5 +77,6 @@
 - `SESSION_LOST`（浏览器崩溃/被杀）不会自动重放动作；先 `ipsenav_session {action:"status"}` 确认，再决定是否重发。
 - 活动标签被外部关掉（比如扩展弹窗失焦自动消失）时，下一次调用会收到 `TARGET_GONE` 并自动切到另一个标签；`act` 里出错的那一步可能没有执行，重试前先看一眼 `state`。
 - 扩展工具栏弹窗一次只有一个；每次 `popup` 都是新的 target id，弹窗关闭后旧 id 失效。`chrome.commands` 快捷键、原生右键菜单、side panel 真面板不在可操作范围（扩展页可以当标签页开）。
+- `ipsenav-browser` skill 的正文在插件启动时读取；改 `SKILL.md` 后要重载插件（或重启 DSH）才生效。skill 注册失败不会影响工具本身，只是模型少了一份手册。
 - 依赖本机 Ipsenav 仓库与其固定版本 Chrome；仓库不在默认路径时用 `IPSENAV_DSH_REPO` 指定。
 - 登录窗口借用你的桌面：它出现时别把它当成日常浏览器——它是无痕的，关掉就什么都不留。

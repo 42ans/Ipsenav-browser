@@ -386,14 +386,38 @@ async function click(session, step, seed, timing) {
   }
   await flushGuarded(session);
 
+  const hint = clickHint(step, point);
   return {
-    target: point.ref ?? step.selector ?? (step.name ? `${step.role ?? '*'}:${step.name}` : 'point'),
+    target: point.ref ?? step.selector ?? (step.name ? `${step.role ?? '*'}:${step.name}` : step.text ? `text:${step.text}` : 'point'),
     box: point.box,
     clicks,
     pauseMs: pause,
     ...(point.covered ? { covered: true } : {}),
     ...(point.matches > 1 ? { matches: point.matches } : {}),
+    ...(hint ? { hint } : {}),
   };
+}
+
+/**
+ * 点完才解释"为什么可能没反应"：文本/角色/selector 都是启发式定位，
+ * 点到包裹层/被遮挡时如实提示下一步（用 observe compact + ref），而不是让调用方去猜。
+ */
+function clickHint(step, point) {
+  const hints = [];
+  const byText = typeof step.text === 'string' && !step.ref && !step.selector && !step.role && !step.name;
+  const byRole = Boolean(step.role || step.name) && !step.ref && !step.selector;
+  if (byText && point.interactive === false) {
+    hints.push('文本命中的不是可交互控件（可能是标题/包裹层），点击通常不会触发控件；请 observe({level:"compact"}) 按 ref 点');
+  }
+  if (point.covered) {
+    hints.push('点击位置被其它元素覆盖，可能没点中目标；先 observe({level:"compact"}) 看遮挡，或按 ref 重试');
+  }
+  if ((byText || byRole) && point.matches > 1) {
+    hints.push(`按${byText ? '文本' : '角色'}匹配到 ${point.matches} 个元素，定位是启发式的；点不中时改用 observe({level:"compact"}) 的 ref`);
+  } else if (step.selector && point.matches > 1) {
+    hints.push(`选择器匹配到 ${point.matches} 个元素，只点了第一个；用更具体的选择器或 observe({level:"compact"}) 的 ref`);
+  }
+  return hints.join('；');
 }
 
 async function fill(session, step, seed, timing) {
@@ -401,13 +425,20 @@ async function fill(session, step, seed, timing) {
   // secret 优先：凭据只在这一刻从 DPAPI 解出来，不进 act 的返回结果。
   let text = String(step.text ?? step.value ?? '');
   if (step.secret) text = await getSecret(step.secret);
-  await click(session, { ...step, op: 'click' }, seed, timing);
+  const clicked = await click(session, { ...step, op: 'click' }, seed, timing);
   if (step.clear !== false) {
     await session.input.combo(['Control', 'KeyA']);
     await session.input.keyDown('Backspace');
     await session.input.keyUp('Backspace');
   }
-  return typeText(session, { op: 'key.text', text, mode: step.mode ?? 'commit', wpm: step.wpm }, (seed + 13) >>> 0, timing);
+  const typed = await typeText(session, { op: 'key.text', text, mode: step.mode ?? 'commit', wpm: step.wpm }, (seed + 13) >>> 0, timing);
+  return {
+    ...typed,
+    target: step.ref ?? step.selector ?? clicked.target,
+    ...(clicked.covered ? { covered: true } : {}),
+    ...(clicked.matches ? { matches: clicked.matches } : {}),
+    ...(clicked.hint ? { hint: clicked.hint } : {}),
+  };
 }
 
 async function hover(session, step, seed, timing) {

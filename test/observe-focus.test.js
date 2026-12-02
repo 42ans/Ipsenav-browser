@@ -127,6 +127,19 @@ test('focus：非法正则 / 未知字段 / base 组合都明确报错', async (
   );
 });
 
+test('focus：maxChars 压输出并标记截断', async () => {
+  const snapshot = await session.observe({ focus: { interactive: true }, maxChars: 1200 });
+  assert.equal(snapshot.level, 'focus');
+  assert.ok(snapshot.page.nodes.length < 20, `节点数: ${snapshot.page.nodes.length}`);
+  assert.equal(snapshot.page.shown, snapshot.page.nodes.length);
+  assert.ok(snapshot.page.omitted > 0);
+  assert.equal(snapshot.truncated, true);
+  assert.match(snapshot.hint, /maxChars/);
+  assert.ok(snapshot.next, '截断后应能用 next 继续');
+  assert.equal(snapshot.next.offset, snapshot.page.nodes.length);
+  assert.ok(JSON.stringify(snapshot).length <= 1300, `字节数: ${JSON.stringify(snapshot).length}`);
+});
+
 test('索引缓存：同一页面第二次 focus 明显更快', async () => {
   const first = await session.observe({ focus: { role: 'button', regex: '^行 42(\\n|$)' }, fresh: true });
   assert.equal(first.page.total, 1);

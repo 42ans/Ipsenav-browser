@@ -80,7 +80,10 @@ async function boxFor(session, { nodeId, backendNodeId }, frameId, { scroll = tr
   try {
     model = await session.send('DOM.getBoxModel', target);
   } catch {
-    throw new IpsenavError(Codes.TARGET_GONE, '元素已失效或不可见，请重新 observe');
+    throw new IpsenavError(
+      Codes.TARGET_GONE,
+      '元素已失效或不可见，请重新 observe；隐藏的 input 通常是自定义控件的底层字段，请操作可见控件（文件上传用 upload）',
+    );
   }
   const local = quadBox(model.model.content);
   if (!local) throw new IpsenavError(Codes.TARGET_GONE, '元素没有可用的布局盒');
@@ -106,7 +109,10 @@ async function resolveRef(session, ref) {
   }
   const entry = session.refs.get(ref);
   if (!entry) {
-    throw new IpsenavError(Codes.TARGET_GONE, `未知或已失效的 ref: ${ref}，请重新 observe`);
+    throw new IpsenavError(
+      Codes.TARGET_GONE,
+      `未知或已失效的 ref: ${ref}，请重新 observe（要操作控件用 observe({level:"compact"}) 拿新 ref）`,
+    );
   }
   return { backendNodeId: entry.backendNodeId, frameId: null };
 }
@@ -146,7 +152,12 @@ async function frameSelector(session, selector, frameId) {
     return measure(el);
   })()`;
   const measured = await session.eval(expression, { frameId });
-  if (!measured) throw new IpsenavError(Codes.TARGET_NOT_FOUND, `选择器未匹配到元素: ${selector}`);
+  if (!measured) {
+    throw new IpsenavError(
+      Codes.TARGET_NOT_FOUND,
+      `选择器未匹配到元素: ${selector}；先 observe({level:"compact"}) 确认控件存在，或改用 ref`,
+    );
+  }
   if (measured.unsupported) {
     throw new IpsenavError(Codes.UNSUPPORTED, '跨进程 iframe 暂不支持按元素定位');
   }
@@ -194,7 +205,12 @@ async function resolveSelector(session, selector, frameId) {
   if (frameId) return frameSelector(session, selector, frameId);
   const root = await getDocumentRoot(session, null);
   const found = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector });
-  if (!found.nodeId) throw new IpsenavError(Codes.TARGET_NOT_FOUND, `选择器未匹配到元素: ${selector}`);
+  if (!found.nodeId) {
+    throw new IpsenavError(
+      Codes.TARGET_NOT_FOUND,
+      `选择器未匹配到元素: ${selector}；先 observe({level:"compact"}) 确认控件存在，或改用 ref`,
+    );
+  }
   const all = await session.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector }).catch(() => ({ nodeIds: [found.nodeId] }));
   return { nodeId: found.nodeId, backendNodeId: found.backendNodeId, frameId: null, matches: all.nodeIds?.length ?? 1 };
 }
@@ -212,10 +228,13 @@ async function resolveAx(session, { role, name }, frameId, strict) {
     return Boolean(node.backendDOMNodeId);
   });
   if (matches.length === 0) {
-    throw new IpsenavError(Codes.TARGET_NOT_FOUND, `找不到 ${role ?? '*'}「${name ?? ''}」`);
+    throw new IpsenavError(
+      Codes.TARGET_NOT_FOUND,
+      `找不到 ${role ?? '*'}「${name ?? ''}」；先 observe({level:"compact"}) 看可点的 role/name，再按 ref 点`,
+    );
   }
   if (strict && matches.length > 1) {
-    throw new IpsenavError(Codes.TARGET_AMBIGUOUS, `匹配到 ${matches.length} 个 ${role ?? '*'}「${name}」，请加 selector 或 strict:false`, {
+    throw new IpsenavError(Codes.TARGET_AMBIGUOUS, `匹配到 ${matches.length} 个 ${role ?? '*'}「${name}」；先 observe({level:"compact"}) 用 ref 点，或加 selector / strict:false`, {
       candidates: matches.slice(0, 5).map((node) => ({ role: node.role?.value, name: node.name?.value })),
     });
   }
@@ -229,28 +248,78 @@ async function resolveAx(session, { role, name }, frameId, strict) {
 
 async function resolveText(session, text, frameId) {
   // DOM.performSearch 在 157 上会返回 nodeId=0（文本节点不可寻址），改用一次
-  // 页面内求值：找"包含目标文本、可见、面积最小"的元素，顺便带上 frame 偏移。
+  // 页面内求值。文本定位是启发式的：优先命中真正能点的控件（按钮/链接/输入框，
+  // 或它们内部的文本），找不到控件才退回"包含文本的最小元素"。否则点标题/包裹层
+  // 常常"点了没反应"——LLM 会误以为工具点不了，转去 eval DOM 点击。
   const expression = `(() => {
     ${FRAME_RECT_HELPER}
     const wanted = ${JSON.stringify(String(text))};
+    const compact = (value) => String(value ?? '').replace(/\\s+/g, ' ').trim();
+    const label = (el) => compact(el.innerText || '')
+      || compact(el.value || '')
+      || compact(el.getAttribute('aria-label') || '')
+      || compact(el.getAttribute('title') || '');
+    const CONTROL_ROLES = new Set(['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'option', 'combobox', 'textbox']);
+    const isControl = (el) => {
+      const tag = el.tagName.toLowerCase();
+      if (['button', 'a', 'input', 'select', 'textarea', 'summary', 'label', 'option'].includes(tag)) return true;
+      if (CONTROL_ROLES.has((el.getAttribute('role') || '').toLowerCase())) return true;
+      return el.hasAttribute('onclick') || el.hasAttribute('tabindex') || el.isContentEditable === true;
+    };
+    const controlOf = (el) => {
+      let current = el;
+      for (let depth = 0; depth < 3 && current && current !== document.body; depth += 1, current = current.parentElement) {
+        if (isControl(current)) return current;
+      }
+      return null;
+    };
     const candidates = [...document.querySelectorAll('body *')].filter((el) => {
-      const value = (el.innerText || '').trim();
-      if (!value.includes(wanted)) return false;
+      const tag = el.tagName;
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') return false;
+      if (!label(el).includes(wanted)) return false;
       const rect = el.getBoundingClientRect();
       return rect.width > 0 && rect.height > 0;
     });
     if (candidates.length === 0) return null;
-    candidates.sort((a, b) => {
+
+    // 同一个控件可能被文本节点、内层 span 各命中一次；收敛到控件本身再比面积。
+    const controls = [];
+    const seen = new Set();
+    for (const el of candidates) {
+      const control = controlOf(el);
+      if (control && !seen.has(control)) {
+        seen.add(control);
+        controls.push(control);
+      }
+    }
+    const pool = controls.length > 0 ? controls : candidates;
+    const exact = (el) => compact(label(el)) === wanted;
+    pool.sort((a, b) => {
+      const exactA = exact(a) ? 0 : 1;
+      const exactB = exact(b) ? 0 : 1;
+      if (exactA !== exactB) return exactA - exactB;
       const ra = a.getBoundingClientRect();
       const rb = b.getBoundingClientRect();
       return ra.width * ra.height - rb.width * rb.height;
     });
-    const el = candidates[0];
+    const el = pool[0];
     el.scrollIntoView({ block: 'center', inline: 'center' });
-    return { ...measure(el), matches: candidates.length };
+    const measured = measure(el);
+    return {
+      ...measured,
+      matches: candidates.length,
+      controls: controls.length,
+      interactive: controls.length > 0,
+      tag: el.tagName.toLowerCase(),
+    };
   })()`;
   const measured = await session.eval(expression, { frameId });
-  if (!measured) throw new IpsenavError(Codes.TARGET_NOT_FOUND, `页面里找不到可见文本「${text}」`);
+  if (!measured) {
+    throw new IpsenavError(
+      Codes.TARGET_NOT_FOUND,
+      `页面里找不到可见文本「${text}」；文本定位是启发式的，先 observe({level:"compact"}) 拿 ref 更稳`,
+    );
+  }
   return {
     x: measured.x + measured.w / 2,
     y: measured.y + measured.h / 2,
@@ -258,6 +327,8 @@ async function resolveText(session, text, frameId) {
     frameId: frameId ?? null,
     matches: measured.matches ?? 1,
     covered: measured.covered,
+    interactive: measured.interactive === true,
+    tag: measured.tag,
   };
 }
 
@@ -293,6 +364,8 @@ export async function resolveTarget(session, spec = {}) {
       frameId: found.frameId ?? frameId,
       matches: found.matches ?? 1,
       covered: Boolean(found.covered),
+      ...(found.interactive === false ? { interactive: false } : {}),
+      ...(found.tag ? { tag: found.tag } : {}),
       ...(spec.ref ? { ref: spec.ref } : {}),
     };
   }

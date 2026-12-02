@@ -56,7 +56,7 @@
 
 | 原语 | 参数 | 说明 |
 |---|---|---|
-| `observe` | `level: "outline" \| "compact" \| "focus" \| "cursor" \| "semantic" \| "brief" \| "thumb" \| "region" \| "ocr"`；`focus`、`task`、`mode`、`limit`、`offset`、`depth`、`fresh`、`ocr`、`lang`、`base` | 默认 `outline`；`focus` 语法与 `brief` 见下 |
+| `observe` | `level: "outline" \| "compact" \| "focus" \| "cursor" \| "semantic" \| "brief" \| "thumb" \| "region" \| "ocr"`；`focus`、`task`、`mode`、`limit`、`offset`、`depth`、`fresh`、`ocr`、`lang`、`base`、`maxChars` | 默认 `outline`；给 `focus` 且未给 `level` 时自动 `focus`；`focus` 语法与 `brief` 见下 |
 | `screenshot` | `format`（png / jpeg）、`quality`、`fullPage`、`selector`、`clip`、`scale`、`saveTo` | 落盘用；细节见「截图与录屏（v0.19）」 |
 | `events.subscribe` | `topics: ["navigation","network","console","dialog","download"]` | 可选；默认可不订阅 |
 
@@ -73,7 +73,7 @@
 | `ocr` | 截图 OCR，返回行/词与坐标 | ≤100 行 / ≤8KB |
 | `brief` | 确定性召回 + LLM 自由文本摘要/回答 | 证据 ≤8KB；一次模型调用 |
 
-`base` 存在且未显式给 level 时按 `semantic` 处理；`base` + `focus` 报 `INVALID_ARGUMENT`。`focus` 是纯读操作，不滚动页面。
+`base` 存在且未显式给 level 时按 `semantic` 处理；`base` + `focus` 报 `INVALID_ARGUMENT`。`focus` 是纯读操作，不滚动页面。`maxChars` 是字符预算（≥500，默认不设）；超出时从尾部裁节点并置 `truncated`、把裁掉的数量加进 `page.omitted`，其余元数据不动。
 
 ### FocusSpec（v0.10）
 
@@ -142,10 +142,12 @@ observe({ level: "brief", task: "这个页面是做什么的？", mode: "auto" |
 | `{"ref": "e12"}` | 上一次 `observe` 的引用 |
 | `{"selector": "#submit"}` | CSS 选择器（当前 frame 内） |
 | `{"role": "button", "name": "提交"}` | AX 角色 + 可读名（`strict: true` 时多匹配报 `TARGET_AMBIGUOUS`） |
-| `{"text": "登录"}` | 页面里包含该文本的最小可见元素 |
+| `{"text": "登录"}` | 优先"包含该文本、可见、可交互"的控件（按钮/链接/输入框等）；没有控件才退回最小可见元素 |
 | `{"point": [x, y]}` | 顶层视口坐标（CSS 像素） |
 
 `locate` 只解析不动作，返回 `{x, y, box, matches, covered}`。
+
+`click` / `fill` 的结果带 `matches`（>1 才出现）、`covered`（命中点被遮挡才出现）与 `hint`（一段可直接照做的下一步）。`hint` 覆盖：文本点到非交互元素、点击点被覆盖、按文本/角色/选择器多匹配。模型看到 `hint` 应重新 `observe({level:"compact"})` 用 ref，而不是转去 `eval` 里点 DOM。
 
 ## 高层操作
 

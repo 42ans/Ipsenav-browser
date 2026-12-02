@@ -137,7 +137,37 @@ export async function observe(session, options = {}) {
     result.recentEvents = session.events({ topics, limit: 20 });
   }
 
+  // 调用方给了字符预算时就按字符裁：比固定字节上限更贴合"这次只想看一点点"。
+  if (options.maxChars !== undefined && options.maxChars !== null) {
+    fitChars(session, result, clamp(options.maxChars, 500, 60000), options.limit);
+  }
+
   return level === 'semantic' && options.base ? result : stripInternal(result);
+}
+
+/** 按字符预算裁节点；只用于带 page.nodes 的语义档，不碰图片/OCR/brief。 */
+function fitChars(session, result, maxChars, limit) {
+  const nodes = result.page?.nodes;
+  if (!Array.isArray(nodes) || nodes.length === 0) return;
+  const before = nodes.length;
+  while (nodes.length > 1 && JSON.stringify(result).length > maxChars) {
+    nodes.pop();
+  }
+  if (nodes.length === before) return;
+  assignRefs(session, nodes, result.snapshotId);
+  result.page.shown = nodes.length;
+  result.page.omitted = (result.page.omitted ?? 0) + (before - nodes.length);
+  result.truncated = true;
+  // focus / cursor 靠 next 翻页；裁掉尾部后要把下一页的 offset 推到位。
+  if (result.level === 'focus' || result.level === 'cursor') {
+    const offset = result.page.offset ?? 0;
+    const total = result.page.total ?? 0;
+    const rest = Math.max(0, total - offset - nodes.length);
+    const pageSize = result.next?.limit ?? clamp(limit ?? DEFAULT_FOCUS_LIMIT, 1, MAX_FOCUS_NODES);
+    result.next = rest > 0 ? { offset: offset + nodes.length, limit: pageSize } : null;
+  }
+  const note = `已按 maxChars 截断到 ${nodes.length} 个节点`;
+  result.hint = result.hint ? `${result.hint}；${note}` : note;
 }
 
 function resolveLevel(options) {
@@ -337,8 +367,10 @@ function commonState(session, meta) {
 }
 
 function outlineHint(total) {
-  if (total > 200) return `页面较大（${total} 个节点）：用 focus 精确查找，或 level:'cursor' 分页`;
-  return '需要更多节点时用 focus 或 cursor';
+  if (total > 200) {
+    return `页面较大（${total} 个节点）：找具体内容用 focus（正则/角色）只回命中，或 level:'cursor' 分页`;
+  }
+  return '要操作控件用 compact；找特定内容用 focus（正则/角色），它只回命中节点';
 }
 
 async function buildOutline(session, meta, index, snapshotId, options = {}) {

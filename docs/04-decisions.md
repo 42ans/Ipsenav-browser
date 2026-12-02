@@ -147,6 +147,7 @@
 - **理由**：3 万节点的页面里，200 节点快照既不知道没看见什么、又占 17KB；"地图 + 按焦点取数"把上下文压到 3–4KB，且能命中视口外的任何节点。
 - **坐标**：`focus.region` 用**文档坐标**（可覆盖整页）；节点 `box` 仍是视口坐标，离屏节点额外给 `docBox` 与 `visible:false`。
 - **边界**：正则源码 ≤256 字符、flags 白名单，未上 worker（残余 ReDoS 风险已记录）；`base` 仍走 semantic 兼容路径。
+- **后续（2026-12-02，D36）**：检索语法已写进随包 skill `ipsenav-browser`，允许模型直接提交正则/结构化条件；核心仍只做确定性匹配，不解析自然语言。
 - **状态**：已定（v0.10.0）。
 
 ### D19 · OCR 用系统能力，核心不内置模型；观察者接口留在宿主
@@ -330,6 +331,21 @@
 - **边界**：同一时刻只有一个工具栏弹窗；每次 `openPopup` 新 target id，旧 id 失效；弹窗与页面操作串行（同一会话）；扩展页导航后 content script 仍需 reload；`pages` 只读 manifest 声明，扩展自己动态打开的页面不在其中。
 - **验证**：`test/extensions.test.js` 的运行时安装用例新增 `pages.popup` 断言、导航到 popup 页读 `chrome.runtime.id` 并点按钮；全量测试数见 [mvp.md](mvp.md)。
 - **状态**：已定（2026-12-02，核心 0.20.0 / 插件 0.7.0）。
+
+---
+
+### D36 · 给 LLM 的使用手册：按需 skill + 检索优先的观察 + 结果内提示
+
+- **决策**：插件 0.8.0 随包带一个 skill **`ipsenav-browser`**（`dsh/ipsenav-browser/skills/ipsenav-browser/SKILL.md`），插件启动时用 `ctx.skills.register(...)` 注册；工具描述只保留路由信息并指向它。手册把默认工作流写成"先 `focus` 找、`compact` 拿 ref、`act` 按 ref 操作、`extract` 读数据；`eval` 只读数据，不用来点击/填表"，并列出错误→下一步、扩展/登录边界。核心 0.21.0 同步补三件事：`observe` 支持 `maxChars`（≥500，按字符裁节点并标 `truncated`）；文本定位优先可交互控件（按钮/链接/输入框，或它们内部的文本），没有控件才退回最小元素；`click` / `fill` 结果带 `hint`，覆盖"文本点到非交互元素""点击点被遮挡""文本/角色/选择器多匹配"。
+- **理由**：2026-12-02 测试 LLM 的反馈是——它绕开 `ipsenav_act` 的点击，直接 `eval` DOM，因为"按文本点会匹配上百个节点、点了没反应（同名标题/包裹层）"，且"有些控件是隐藏的 `<input>`，工具捕捉不到"。但正确做法是 `observe` 拿 ref 按 ref 点，CDP 只用来读 localStorage 这类工具不提供的数据。问题不在能力，在**引导**：工具描述把 text/selector/ref 并列，没有告诉模型哪条最省、失败时下一步是什么。手册按需加载（DSH 目录可见，模型判断是浏览器任务才读），比把整本手册塞进每次请求便宜；结果内 `hint` 则保证模型即使没读手册，第一次点空后也能拿到可执行的下一步。
+- **实测（2026-12-02，Chrome 158.0.8127.37，headless/隔离桌面）**：
+  - 观察体积（fixture）：`form.html` compact **651B** / outline **2273B**（3.5×）；`long.html` compact **756B** / outline **5558B**（7.4×）；`dense.html` compact 3077B / semantic 17587B；
+  - `focus:"登录|提交"` 在表单页只回 **4 条**命中，且不传 `level` 自动走 focus；
+  - 文本定位：同文标题 + 按钮各一个的页面上，修复前点到 `<span>`（`matches:3`，按钮无反应）；修复后选中按钮（`box:[63.6,29,42.7,25]`，按钮 `clicked=1`），结果带"按文本匹配到 3 个元素…改用 ref"的 hint；只有非交互 `<p>` 时 hint 明确说"命中的不是可交互控件"；
+  - `maxChars:1500` 把 dense 页 focus 输出从 20 节点压到 **6 节点 / 1372 字符**，标 `truncated`、`omitted:794`。
+- **边界**：skill 正文在插件注册时读入，改 `SKILL.md` 后要重载插件（或重启 DSH）才生效；`focus` 仍是"检索语法"（正则/字面量/角色/区域/ref/组合），没有 CSS selector 字段，自定义脚本只能走 `act {op:"eval",world:"isolated"}` 且只读；文本定位仍是启发式，`hint` 是提示不是保证；`maxChars` 只裁 `page.nodes`，不裁 `sections`/OCR/brief。
+- **验证**：全量测试见 [mvp.md](mvp.md)（新增文本定位 2 项、`maxChars` 1 项）；skill 在 DSH 目录可见、`skill` 工具可加载。
+- **状态**：已定（2026-12-02，核心 0.21.0 / 插件 0.8.0）。
 
 ---
 

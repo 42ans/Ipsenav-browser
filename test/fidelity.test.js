@@ -142,6 +142,25 @@ test('目标解析：selector / text / role+name 都能点到同一个按钮', a
   }
 });
 
+test('文本定位优先可交互控件，避免点到同名标题/包裹层', async () => {
+  await session.navigate(url('text-target.html'));
+  const result = await session.act([{ op: 'click', text: '虚构', duration: 60 }]);
+
+  assert.equal(result.ok, true, JSON.stringify(result.error));
+  assert.equal(await session.eval('document.getElementById("btn").dataset.clicked'), '1');
+  assert.equal(await session.eval('window.__labelClicks'), 0, '不应点到同名 span');
+  assert.ok(result.steps[0].matches >= 2, `matches=${result.steps[0].matches}`);
+  assert.match(result.steps[0].hint, /ref/, '多匹配时应提示改用 ref');
+});
+
+test('文本定位只有非交互元素时如实提示', async () => {
+  await session.navigate(url('text-target.html'));
+  const result = await session.act([{ op: 'click', text: '只有文字', duration: 60 }]);
+
+  assert.equal(result.ok, true, JSON.stringify(result.error));
+  assert.match(result.steps[0].hint, /可交互控件/);
+});
+
 test('高阶工具：clickAndWait / runUntil / waitForStable', async () => {
   await session.navigate(url('hit-test.html'));
   const clickAndWait = await session.act([

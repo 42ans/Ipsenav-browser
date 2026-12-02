@@ -1,6 +1,6 @@
 {
   "name": "ipsenav",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "type": "module",
   "description": "Ipsenav: a human-equivalent browser I/O layer for LLMs",
   "bin": {

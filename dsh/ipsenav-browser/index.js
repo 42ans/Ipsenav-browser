@@ -4,6 +4,7 @@
  * 九个面向模型的工具，全部通过 `node src/cli.js serve` 的 stdio NDJSON JSON-RPC 驱动：
  *   ipsenav_state / ipsenav_observe / ipsenav_screenshot / ipsenav_record
  *   ipsenav_act / ipsenav_extract / ipsenav_session / ipsenav_extension / ipsenav_login
+ * 另有一个随包 skill（`ipsenav-browser`）：工具描述只留路由信息，使用手册按需加载。
  *
  * 设计约束（第一版）：
  * - 一个插件进程一个浏览器会话，首次调用时惰性 open，之后复用；
@@ -18,9 +19,11 @@
  */
 
 import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
 
 export const name = 'ipsenav-browser'
 export const inject = ['tools']
@@ -30,6 +33,13 @@ const REPO = process.env.IPSENAV_DSH_REPO || '<repo>'
 const CLI = path.join(REPO, 'src', 'cli.js')
 /** 持久 profile：登录态要跨会话，一次性 profile 没意义。 */
 const DEFAULT_PROFILE = process.env.IPSENAV_DSH_PROFILE || 'work'
+
+/** 随包携带的 LLM 使用手册；注册成 skill，按需加载，不占每次调用的上下文。 */
+const SKILL_NAME = 'ipsenav-browser'
+const SKILL_DIR = fileURLToPath(new URL('./skills/ipsenav-browser/', import.meta.url))
+const SKILL_DESCRIPTION =
+  '用 Ipsenav 操作真实浏览器前先加载：观察/点击/填表/读数据/截图录屏/扩展/登录态。'
+  + '给出省 token 的默认流程（focus 正则只回命中、compact+ref 点击）和常见坑（文本点不中、隐藏 input、eval 不能代替动作）。'
 
 const MAX_TEXT = 60000
 const ACT_TIMEOUT_MS = 180000
@@ -583,7 +593,8 @@ function createRuntime() {
         name: 'ipsenav_state',
         description:
           'Read the Ipsenav browser session state: current URL, tabs, loading, dialogs and downloads. '
-          + 'Opens the browser session on first use and reuses it afterwards.',
+          + 'Opens the browser session on first use and reuses it afterwards. '
+          + 'Cheap connection check — it does not describe page content (use ipsenav_observe or ipsenav_extract).',
         parameters: { type: 'object', properties: {} },
         execute: state,
         timeoutMs: CALL_TIMEOUT_MS,
@@ -592,25 +603,32 @@ function createRuntime() {
       tool({
         name: 'ipsenav_observe',
         description:
-          'Observe the current page and return a semantic snapshot whose node refs can be passed to ipsenav_act. '
-          + '`outline` (default) is a compact map; `compact` lists only interactive elements; '
-          + '`focus` queries the whole page by text/role/ref; `cursor` pages through it; `semantic` returns the full viewport; '
-          + '`brief` adds a model-written summary; `ocr` reads pixels; `thumb` / `region` return screenshots.',
+          'Observe the current page; returns node refs for ipsenav_act. '
+          + 'To find something specific, pass `focus` (a regex string, or {regex|text|role|ref|region|visible|interactive|all|any|not}) '
+          + 'and only matches come back; `level` is inferred. '
+          + 'To act, use level:"compact" (interactive only, short labels) and pass the ref. '
+          + '`outline` (default) is a page map (sections + ≤20 nodes); `cursor` pages; `semantic` is the full viewport (≤200 nodes/20KB); '
+          + '`brief` asks a model; `ocr` / `thumb` / `region` are visual. '
+          + 'Refs belong to the latest snapshot; any act invalidates them. Use `limit` / `maxChars` to cap output. '
+          + 'Read text/tables with ipsenav_extract. Full playbook: skill "ipsenav-browser".',
         parameters: {
           type: 'object',
           properties: {
             level: {
               type: 'string',
               enum: ['outline', 'compact', 'focus', 'cursor', 'semantic', 'brief', 'ocr', 'thumb', 'region'],
-              description: 'Detail level; default outline.',
+              description: 'Detail level; inferred from focus/task/base when omitted, else outline.',
             },
-            focus: { description: 'focus level only: regex source string, or {text|role|ref|region|visible|interactive} spec.' },
+            focus: {
+              description: 'Regex source string, or an object {regex|text|role|ref|region|visible|interactive|all|any|not}. '
+                + 'Passing focus selects level:"focus" automatically; only matching nodes are returned.',
+            },
             task: { type: 'string', description: 'brief level only: the question to answer from the page.' },
             limit: { type: 'integer', description: 'Maximum nodes to return (focus/cursor, default 20).' },
             offset: { type: 'integer', description: 'Pagination offset for focus/cursor.' },
             depth: { type: 'integer', enum: [0, 1, 2], description: 'focus level: include 0-2 levels of ancestor/descendant context.' },
             region: { description: 'region level: [x, y, w, h] in viewport CSS pixels.' },
-            maxChars: { type: 'integer', description: 'Output budget in characters.' },
+            maxChars: { type: 'integer', description: 'Output budget in characters (min 500): trims nodes and marks the result truncated.' },
             ocr: { type: 'boolean', description: 'Attach a short OCR summary to outline/focus/cursor.' },
             lang: { type: 'string', description: 'OCR language tag, e.g. zh-Hans.' },
             fresh: { type: 'boolean', description: 'Rebuild the index instead of reusing the cached one.' },
@@ -628,7 +646,8 @@ function createRuntime() {
       tool({
         name: 'ipsenav_screenshot',
         description:
-          'Capture the current page as a screenshot file; returns the path, format and pixel size. '
+          'Capture the current page or one element to an image file; returns the path, format and pixel size. '
+          + 'Use only when appearance matters; for a quick visual check observe level:"thumb" is cheaper. '
           + 'Without options it captures the viewport; `fullPage` captures the whole document (very long pages are clamped); '
           + '`selector` captures one element (scrolled into view); `clip` captures an exact document-coordinate box. '
           + 'The image is written to disk rather than returned inline — link or read the file afterwards.',
@@ -688,19 +707,17 @@ function createRuntime() {
       tool({
         name: 'ipsenav_act',
         description:
-          'Run a sequence of Ipsenav action steps in one call. Each step is a flat object: '
-          + '{op:"navigate",url:"https://example.com"}, {op:"click",ref:"e12"} or {op:"click",selector:"#submit"} '
-          + 'or {op:"click",role:"button",name:"提交"} or {op:"click",text:"提交"}, '
-          + '{op:"fill",selector:"#email",text:"a@b.c"}, {op:"key.text",text:"hello"}, '
-          + '{op:"waitFor",selector:"#result"} (or text/url/expression/networkIdle), {op:"delay",ms:200}, '
-          + '{op:"eval",expression:"...",awaitPromise:true}, '
-          + '{op:"tab.list"}, {op:"tab.open",url:"..."}, {op:"tab.switch",targetId:"..."}, {op:"tab.close",targetId:"..."}, '
-          + '{op:"frame.list"}, {op:"frame.select",frameId:"..."}. '
-          + 'Extension pages open as tabs with tab.open: "chrome-extension://<id>/<page>" (page paths come from '
-          + 'ipsenav_extension list/install `pages`; the toolbar popup is opened by ipsenav_extension {action:"popup"}). '
-          + 'Target fields belong on the step itself, not in a nested target object. '
-          + 'Returns one result per step; a failing step reports its index, error code and a page checkpoint. '
-          + 'Executed steps are never undone, and a lost session is never replayed.',
+          'Run action steps in one call. Target a control by `ref` from the latest observe: {op:"click",ref:"e12"}. '
+          + '`selector` is second choice; `text` / `role+name` are heuristic fallbacks (may hit a wrapper or many nodes). '
+          + 'Each step is flat: {op:"navigate",url}, {op:"click",...}, {op:"fill",ref|selector,text}, {op:"key.text",text}, '
+          + '{op:"waitFor",selector|text|url|expression|networkIdle}, {op:"upload",ref|selector,files}, '
+          + '{op:"eval",expression,world,awaitPromise}, {op:"tab.list|open|switch|close"}, {op:"frame.list|select"}, '
+          + '{op:"delay",ms}, {op:"dialog",accept}. '
+          + 'fill / upload send real input events; do not set values through eval. eval is for read-only data no tool exposes '
+          + '(localStorage, page globals). Batch independent steps (one round trip); a failing step stops the rest; '
+          + 'executed steps are never undone. If a click result carries hint / covered / matches, observe({level:"compact"}) '
+          + 'and retry by ref. Extension pages open as tabs with tab.open "chrome-extension://<id>/<page>"; '
+          + 'the toolbar popup uses ipsenav_extension {action:"popup"}. Full playbook: skill "ipsenav-browser".',
         parameters: {
           type: 'object',
           required: ['steps'],
@@ -723,7 +740,8 @@ function createRuntime() {
         description:
           'Extract deterministic data from the current page: form fields (`fields`), a table (`table`), '
           + 'links (`links`) or body text (`text`). Runs in an isolated world and does not call a model; '
-          + 'use ipsenav_observe with level `brief` for interpretation instead.',
+          + 'prefer this over observe for reading content or field values — compact JSON, no refs, no big dump. '
+          + 'Use ipsenav_observe with level `brief` only when you need interpretation.',
         parameters: {
           type: 'object',
           properties: {
@@ -754,9 +772,8 @@ function createRuntime() {
       tool({
         name: 'ipsenav_session',
         description:
-          'Inspect, open or close the Ipsenav browser session. The session is shared by all Ipsenav tools '
-          + 'in this plugin and `open` reuses the running one unless another profile is requested. '
-          + 'The profile persists cookies, localStorage and IndexedDB across sessions.',
+          'Inspect, open or close the Ipsenav browser session. All other tools open it lazily, so this is only needed '
+          + 'to check status, switch profile, or clean up. The profile persists cookies, localStorage and IndexedDB across sessions.',
         parameters: {
           type: 'object',
           properties: {
@@ -902,8 +919,39 @@ function toolError(error) {
  * 插件入口
  * ------------------------------------------------------------------ */
 
+/** 把使用手册注册成 skill：工具描述只留路由信息，细节按需加载。 */
+function registerSkill(ctx) {
+  ctx.inject(['skills'], (skillsCtx) => {
+    const file = path.join(SKILL_DIR, 'SKILL.md')
+    let raw
+    try {
+      raw = readFileSync(file, 'utf8')
+    } catch (error) {
+      console.error(`[ipsenav-browser] 读取 skill 失败（跳过）: ${file}：${error?.message ?? error}`)
+      return
+    }
+    // frontmatter 只给文件预览/未来文件系统发现用；模型正文不重复它。
+    const content = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '')
+    try {
+      skillsCtx.skills.register({
+        name: SKILL_NAME,
+        description: SKILL_DESCRIPTION,
+        whenToUse: '第一次调用 ipsenav_* 工具前，或不确定观察/定位该用哪种方式时加载。',
+        content,
+        path: file,
+        source: 'runtime',
+        invocation: { modelInvocable: true, userInvocable: true },
+        resourceBase: { kind: 'directory', path: SKILL_DIR },
+      })
+    } catch (error) {
+      console.error(`[ipsenav-browser] 注册 skill 失败（跳过）: ${error?.message ?? error}`)
+    }
+  })
+}
+
 export function apply(ctx) {
   const runtime = createRuntime()
+  registerSkill(ctx)
   ctx.effect(() => {
     const disposers = runtime.tools().map((definition) => ctx.tools.register(definition))
     return () => {

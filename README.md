@@ -2,7 +2,7 @@
 
 > 给 LLM 的人类等价浏览器 I/O 层。
 
-**状态：MVP 可运行（v0.20.0，零依赖）。** 默认自下载固定版本 Chromium；设计文档仍是方向，实现、实测与限制见 [docs/mvp.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/mvp.md)。
+**状态：MVP 可运行（v0.21.0，零依赖）。** 默认自下载固定版本 Chromium；设计文档仍是方向，实现、实测与限制见 [docs/mvp.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/mvp.md)。
 
 ---
 
@@ -31,6 +31,8 @@
 > v0.19 截图与录屏：`screenshot` 补齐**整页 / 单个元素 / 精确裁剪 / JPEG**（尺寸由图片头回填），DSH 插件多出 `ipsenav_screenshot` 与 `ipsenav_record` 两个工具。录屏用 Chrome 的 WebCodecs(VP8) 编码 + 自写 WebM 封装（带 `Duration`/`Cues`，时长正确、能拖进度条），编码器跑在同一个浏览器的**离屏窗口**里——不多标签、不抢焦点，也不依赖 ffmpeg。见 D33。
 >
 > v0.20 扩展 UI：`navigate` / `tab.open` 允许 `chrome-extension://`，扩展安装/列表返回 `pages`（popup/options/sidePanel）；DSH 插件新增 `ipsenav_extension {action:"popup"}`，能从扩展页调 `chrome.action.openPopup()` 并切到真正的工具栏弹窗（实测 viewport 244×114，可 observe/click/screenshot）。content script 的 DOM（含 open shadow root）和扩展页本来就是页面，照常操作。够不到：`chrome.commands` 快捷键、原生右键菜单、地址栏等产品外壳。活动标签被外部关掉（如弹窗失焦）时自动切目标，不再卡会话。见 D35。
+>
+> v0.21 LLM 使用手册：插件新增随包 skill **`ipsenav-browser`**（按需加载，不占每次调用的上下文），把默认工作流写成"先 `focus` 找、`compact` 拿 ref、`act` 按 ref 操作、`extract` 读数据；`eval` 只读数据"。`observe` 补 `maxChars` 字符预算；文本定位优先可交互控件，点到包裹层/被遮挡/多匹配时在 `hint` 里直接给出下一步（换 ref），而不是让模型猜。实测 `focus` 只回命中（示例页 4 条），`compact` 比 `outline` 小 3.5–7×。见 D36。
 
 > v0.7 修正：默认不再跑 `--headless`，而是让 Chrome **真有窗口**、跑在 Windows 的一个非输入桌面（隔离桌面）上——内核按有头渲染，窗口从不参与你屏幕的合成。详见 [docs/mvp.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/mvp.md) 与 [docs/08-fingerprint.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/08-fingerprint.md)。
 
@@ -98,7 +100,7 @@ README.md → docs/07-handoff.md → docs/01-goal.md → docs/02-architecture.md
 - **不往操作者桌面留痕**：默认关掉 Chromium 的 `OmniboxEverywhere`（否则每开一个会话就多一个通知区放大镜图标，并往开始菜单装"使用 Chromium 搜索"快捷方式）；`ipsenav cleanup` 可清历史残留，`self-check` 有"系统无残留"检查；
 - **指纹现状**：`navigator.webdriver` 已为 `false`；隔离桌面下页面与 Worker 的 UA 都不含 `HeadlessChrome`，`screen`/`outerWidth`/`availHeight` 是真值，creepjs 的 headless 判定 **0%**（同版本无头基线 67%），详见 [docs/08-fingerprint.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/08-fingerprint.md)；
 - 未实现：L3 帧流、跨进程 iframe、容器隔离；
-- **DSH 插件（v0.7.0）**：`dsh/ipsenav-browser/`，Host-only，9 个工具（`ipsenav_state` / `observe` / `screenshot` / `record` / `act` / `extract` / `session` / `extension` / `login`）；普通会话仍是隔离桌面，`ipsenav_login` 才会开可见窗口（仅用户明确要求时），录屏在离屏窗口里编码；`ipsenav_extension` 能给会话浏览器装目录 / `.zip` / `.crx` / Web Store 扩展（首次安装重开一次会话），`popup` 能打开并操作扩展的工具栏弹窗；无 Client UI。
+- **DSH 插件（v0.8.0）**：`dsh/ipsenav-browser/`，Host-only，9 个工具（`ipsenav_state` / `observe` / `screenshot` / `record` / `act` / `extract` / `session` / `extension` / `login`）+ 1 个随包 skill（`ipsenav-browser`，按需加载的使用手册）；普通会话仍是隔离桌面，`ipsenav_login` 才会开可见窗口（仅用户明确要求时），录屏在离屏窗口里编码；`ipsenav_extension` 能给会话浏览器装目录 / `.zip` / `.crx` / Web Store 扩展（首次安装重开一次会话），`popup` 能打开并操作扩展的工具栏弹窗；无 Client UI。
 
 ## 快速开始
 

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ipsenav Text Target</title>
+    <style>
+      body { font: 15px/1.6 system-ui, sans-serif; padding: 24px; }
+      #row { display: flex; gap: 16px; align-items: center; padding: 12px; }
+      #label { color: #57606a; }
+      #btn { padding: 6px 14px; }
+      #plain { color: #57606a; }
+    </style>
+  </head>
+  <body>
+    <div id="row">
+      <span id="label">虚构</span>
+      <button id="btn" onclick="this.dataset.clicked = '1'; window.__btnClicks += 1">虚构</button>
+    </div>
+    <p id="plain">只有文字</p>
+    <script>
+      window.__btnClicks = 0;
+      window.__labelClicks = 0;
+      document.getElementById('label').addEventListener('click', () => { window.__labelClicks += 1; });
+    </script>
+  </body>
+</html>

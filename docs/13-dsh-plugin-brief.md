@@ -4,11 +4,13 @@
 >
 > 一句话：把 Ipsenav 包成 **DSH Host 插件**，用 6 个 `ipsenav_*` 工具通过 `ipsenav serve` 的 stdio JSON-RPC 驱动；第一版**不做** Client UI，登录用工具分三步完成（begin → 用户登录 → commit）。
 >
+> **2026-12-02 更新（插件 0.8.0）**：给模型补"使用手册"与"检索优先"的引导——随包 skill `ipsenav-browser`（按需加载）、`observe` 的 `maxChars`、文本定位优先控件、`click`/`fill` 结果带下一步 `hint`。实测与边界见第 15 节。
+>
 > **2026-12-02 更新（插件 0.7.0）**：扩展 UI 可操作——核心 0.20.0 允许 `chrome-extension://` 作为 `navigate` / `tab.open` 目标、返回扩展 `pages`（popup/options/sidePanel），并在活动标签被外部关掉时自动切目标（不再卡会话）；插件新增 `ipsenav_extension {action:"popup"}`（打开真正的工具栏弹窗并切过去）；`ipsenav_act` 描述补上 `tab.list/open/switch/close` 与 `eval` 步骤。实测与边界见第 14 节。
 >
 > **2026-12-02 更新（插件 0.6.0）**：工具已到 **9 个**——新增 `ipsenav_extension`（`list`/`install`/`remove`，目录 / `.zip` / `.crx` / 32 位 Web Store ID），让模型能给**会话浏览器**装扩展；第一次装会重开一次会话以启用运行时扩展，之后不再重开，装过的扩展在会话重开时自动重装。实测见第 13 节。此前：**2026-12-02 更新（插件 0.5.0）**——新增 `ipsenav_screenshot`（视口/整页/元素/裁剪，落盘回路径）与 `ipsenav_record`（`start`/`stop`/`status`，录成带正确时长的 `.webm`）；录屏在同一个浏览器的**离屏窗口**里用 WebCodecs 编码，不新增可见标签、不抢焦点；实现与实测见 D33 和 [03-contract.md](03-contract.md) 的「截图与录屏（v0.19）」。登录链路（D32 的可见无痕窗口）未改动。
 
-## 1. 当前状态（2026-12-01，已复验）
+## 1. 第一版状态（2026-12-01，历史快照；最新见顶部更新与第 13–15 节）
 
 | 项 | 值 |
 |---|---|
@@ -162,7 +164,7 @@ dsh/ipsenav-browser/
 
 | 工具 | 参数（简化） | 映射到 RPC | 说明 |
 |---|---|---|---|
-| `ipsenav_observe` | `level?`（outline/compact/focus/cursor/semantic）、`focus?`、`task?`、`limit?`、`offset?`、`depth?` | `observe {sessionId, ...}` | 默认 outline；结果原样返回 |
+| `ipsenav_observe` | `level?`（outline/compact/focus/cursor/semantic）、`focus?`、`task?`、`limit?`、`offset?`、`depth?`、`maxChars?` | `observe {sessionId, ...}` | 默认 outline；`focus` 只回命中（正则/结构化）；`maxChars` 压字符预算（0.8.0） |
 | `ipsenav_screenshot` | `path?`、`format?`（png/jpeg）、`quality?`、`fullPage?`、`selector?`、`clip?`、`scale?` | `screenshot {sessionId, saveTo, ...}` | 落盘后回路径 + 像素尺寸；默认路径 `<临时目录>/ipsenav-dsh/shot-*.png` |
 | `ipsenav_record` | `action`（start/stop/status）、`path?`、`fps?`、`quality?`、`bitrate?`、`maxMs?` | `record.start/stop/status` | `stop` 必须写文件；默认 `<临时目录>/ipsenav-dsh/recording-*.webm` |
 | `ipsenav_act` | `steps`（array, required, `items:{type:'json'}`）、`stopOnError?`、`seed?` | `act {sessionId, steps, stopOnError, seed}` | `timeoutMs: 180000`；不要自动重试；步骤支持 `tab.list/open/switch/close`、`eval`、`frame.*`（0.7.0 起写进描述） |
@@ -307,3 +309,16 @@ dsh/ipsenav-browser/
 | 踩坑 | 弹窗关闭瞬间恢复出的标签 AX 树为空（observe 0 节点、outline 只剩兜底文本）：`Page.bringToFront` 在弹窗仍持有焦点时被无视；恢复流程加 80ms + 二次 `bringToFront` 后修复 |
 | 测试 | `test/extensions.test.js` 运行时安装用例新增 `pages.popup`、`chrome-extension://` 导航、`chrome.runtime.id`、弹窗页点击；fixture 加 `popup.html` / `popup.js`（扩展页 CSP 禁 inline script） |
 | 版本 | 核心 `0.20.0`、插件 `0.7.0`；全量测试见 [mvp.md](mvp.md) |
+
+## 15. 实施记录（2026-12-02：LLM 使用手册，核心 0.21.0 / 插件 0.8.0）
+
+| 项 | 结果 |
+|---|---|
+| 问题 | 测试 LLM 反馈：它绕开 `ipsenav_act` 的点击，直接 `eval` DOM——"按文本点会匹配上百个节点、点了没反应（同名标题/包裹层）""有些控件是隐藏的 `<input>`，工具捕捉不到"。但正确做法是 `observe` 拿 ref 按 ref 点，`eval` 只读工具拿不到的数据。缺的不是能力，是把"哪条路最省/失败下一步"讲清楚 |
+| 手册 | 新增 `dsh/ipsenav-browser/skills/ipsenav-browser/SKILL.md`；插件启动时 `ctx.inject(['skills'])` + `ctx.skills.register({name, description, content, path, source:'runtime', invocation})`。DSH 目录出现 `ipsenav-browser`，模型按需 `skill` 加载；工具描述末尾指向它。改手册后要重载插件或 DSH 才读到新正文 |
+| 工具描述 | `ipsenav_observe` 明确"找具体内容传 `focus`（正则/对象，只回命中），操作控件用 `compact` 拿 ref"；`ipsenav_act` 明确"ref 第一、selector 第二、text/role 是启发式回退；eval 只读数据"；`ipsenav_extract` 明确"读正文优先用它"；`ipsenav_state` 明确"不描述页面内容" |
+| 核心改动 | `observe.maxChars`（≥500，按字符裁节点、标 `truncated`、omitted 累加）；文本定位优先可交互控件（按钮/链接/输入框或内部文本，没有才退回最小元素）；`click`/`fill` 结果带 `matches`/`covered`/`hint`（非交互文本、被遮挡、多匹配都直接给"改用 ref"） |
+| 实测（Chrome 158.0.8127.37） | 观察体积：form compact **651B** vs outline **2273B**；long **756B** vs **5558B**；dense compact 3077B / semantic 17587B。`focus:"登录\|提交"` 只回 **4 条**；`focus:{role:"button",regex:"提交"}` 回 **1 条**；`maxChars:1500` → dense focus **6 节点 / 1372 字符**、omitted 794。文本定位：同文标题+按钮页面，修复前点 `<span>`（`matches:3`、按钮无反应），修复后点按钮（`clicked=1`）；只有非交互 `<p>` 时 hint 明确说"命中的不是可交互控件" |
+| 边界 | `focus` 没有 CSS selector 字段（要按选择器批量读用 `extract scope`/只读 `eval`）；自定义脚本只能 `act {op:"eval",world:"isolated"}` 且只读；文本定位仍是启发式，`hint` 是提示不是保证；`maxChars` 只裁 `page.nodes`，不裁 sections/OCR/brief；skill 注册失败会被捕获并记 stderr，工具仍可用 |
+| 测试 | `test/fidelity.test.js` 新增 2 项（文本优先控件、非交互提示）；`test/observe-focus.test.js` 新增 1 项（`maxChars` 截断）；`test/fidelity.test.js` 的 `text-target.html` fixture |
+| 版本 | 核心 `0.21.0`、插件 `0.8.0`；全量测试 **186 项**（184 过 + 2 跳过），55.0s |

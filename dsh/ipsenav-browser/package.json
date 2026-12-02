@@ -1,9 +1,9 @@
 {
   "name": "@local/ipsenav-browser",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
-  "description": "Ipsenav browser tools: observe, drive, screenshot, record and extend a real Chrome in turns, with a persistent login profile and a visible incognito login window.",
+  "description": "Ipsenav browser tools: observe, drive, screenshot, record and extend a real Chrome in turns, with a persistent login profile and a visible incognito login window. Ships an on-demand usage skill.",
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json",
@@ -14,7 +14,8 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "skills"
   ],
   "dsh": {
     "bundle": {
