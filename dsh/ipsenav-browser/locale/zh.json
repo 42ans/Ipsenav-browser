@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Ipsenav 浏览器",
-    "description": "让智能体通过 Ipsenav 分回合观察和操作真实 Chrome；登录由你在可见窗口里自己完成，插件只把 cookie 复制进持久 profile，不读密码。"
+    "description": "让智能体通过 Ipsenav 分回合观察、操作、截图、录屏并给会话浏览器装扩展；登录由你在可见窗口里自己完成，插件只把 cookie 复制进持久 profile，不读密码。"
   }
 }

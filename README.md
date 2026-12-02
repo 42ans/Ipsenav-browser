@@ -96,7 +96,7 @@ README.md → docs/07-handoff.md → docs/01-goal.md → docs/02-architecture.md
 - **不往操作者桌面留痕**：默认关掉 Chromium 的 `OmniboxEverywhere`（否则每开一个会话就多一个通知区放大镜图标，并往开始菜单装"使用 Chromium 搜索"快捷方式）；`ipsenav cleanup` 可清历史残留，`self-check` 有"系统无残留"检查；
 - **指纹现状**：`navigator.webdriver` 已为 `false`；隔离桌面下页面与 Worker 的 UA 都不含 `HeadlessChrome`，`screen`/`outerWidth`/`availHeight` 是真值，creepjs 的 headless 判定 **0%**（同版本无头基线 67%），详见 [docs/08-fingerprint.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/08-fingerprint.md)；
 - 未实现：L3 帧流、跨进程 iframe、容器隔离；
-- **DSH 插件（v0.5.0，第一版）**：`dsh/ipsenav-browser/`，Host-only，8 个工具（`ipsenav_state` / `observe` / `screenshot` / `record` / `act` / `extract` / `session` / `login`）；普通会话仍是隔离桌面，`ipsenav_login` 才会开可见窗口（仅用户明确要求时），录屏在离屏窗口里编码；无 Client UI。
+- **DSH 插件（v0.6.0）**：`dsh/ipsenav-browser/`，Host-only，9 个工具（`ipsenav_state` / `observe` / `screenshot` / `record` / `act` / `extract` / `session` / `extension` / `login`）；普通会话仍是隔离桌面，`ipsenav_login` 才会开可见窗口（仅用户明确要求时），录屏在离屏窗口里编码；`ipsenav_extension` 能给会话浏览器装目录 / `.zip` / `.crx` / Web Store 扩展（首次安装重开一次会话）；无 Client UI。
 
 ## 快速开始
 

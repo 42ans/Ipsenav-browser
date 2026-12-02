@@ -1,9 +1,9 @@
 /**
  * Ipsenav 浏览器插件（DSH Host 插件）。
  *
- * 八个面向模型的工具，全部通过 `node src/cli.js serve` 的 stdio NDJSON JSON-RPC 驱动：
+ * 九个面向模型的工具，全部通过 `node src/cli.js serve` 的 stdio NDJSON JSON-RPC 驱动：
  *   ipsenav_state / ipsenav_observe / ipsenav_screenshot / ipsenav_record
- *   ipsenav_act / ipsenav_extract / ipsenav_session / ipsenav_login
+ *   ipsenav_act / ipsenav_extract / ipsenav_session / ipsenav_extension / ipsenav_login
  *
  * 设计约束（第一版）：
  * - 一个插件进程一个浏览器会话，首次调用时惰性 open，之后复用；
@@ -177,10 +177,45 @@ function createRuntime() {
   /** 未提交的登录窗口：{ loginId, profile }。 */
   let login = null
 
+  /**
+   * 扩展支持：运行时安装要求会话在启动时带 `extensionRuntime`（启动参数
+   * `--enable-unsafe-extension-debugging`）。默认不开，第一次装扩展时重开一次会话，
+   * 之后这个会话一直支持扩展。装过的 spec 记下来，会话重开时自动重装
+   * （运行时装的扩展不会跨浏览器进程存活）。
+   */
+  let sessionRuntime = false
+  let sessionUntrusted = false
+  /** 已安装扩展的来源，按安装顺序；重开时用来重装。 */
+  const desiredExtensions = []
+  /** 扩展 id -> 来源 spec（卸载时反查）。 */
+  const extensionIds = new Map()
+
   async function openSession() {
-    const result = await rpc.call('session.open', { profile })
+    const params = { profile }
+    if (sessionRuntime || desiredExtensions.length > 0) params.extensionRuntime = true
+    if (sessionUntrusted) params.allowUntrustedExtensions = true
+    const result = await rpc.call('session.open', params)
     sessionId = result.sessionId
+    await reinstallExtensions()
     return result
+  }
+
+  /** 会话重开后把之前装过的扩展补回去；失败的跳过并记到 stderr（不阻塞会话）。 */
+  async function reinstallExtensions() {
+    if (desiredExtensions.length === 0) return
+    extensionIds.clear()
+    const alive = []
+    for (const spec of [...desiredExtensions]) {
+      try {
+        const result = await rpc.call('extensions.install', { sessionId, spec })
+        if (typeof result?.id === 'string') extensionIds.set(result.id, spec)
+        alive.push(spec)
+      } catch (error) {
+        console.error(`[ipsenav-browser] 重装扩展失败（已跳过）: ${spec}：${error?.message ?? error}`)
+      }
+    }
+    desiredExtensions.length = 0
+    desiredExtensions.push(...alive)
   }
 
   /** 并发调用（同一批工具）只开一次会话。 */
@@ -314,6 +349,93 @@ function createRuntime() {
     if (action === 'close') return closeSession()
     if (action === 'status') return status()
     throw Object.assign(new Error(`未知 action: ${action}（open / close / status）`), { code: 'INVALID_ARGUMENT' })
+  }
+
+  /** 重开会话以启用扩展支持（cookie/profile 保留，页面需要重新导航）。 */
+  async function reopenForExtensions({ runtime = true, untrusted = sessionUntrusted } = {}) {
+    if (sessionId) await closeSession()
+    sessionRuntime = runtime
+    sessionUntrusted = untrusted
+    await ensureSession()
+  }
+
+  function rememberExtension(spec, id) {
+    if (!desiredExtensions.includes(spec)) desiredExtensions.push(spec)
+    if (typeof id === 'string' && id) extensionIds.set(id, spec)
+  }
+
+  function forgetExtension(id) {
+    const spec = extensionIds.get(id)
+    extensionIds.delete(id)
+    if (!spec) return
+    const index = desiredExtensions.indexOf(spec)
+    if (index >= 0) desiredExtensions.splice(index, 1)
+  }
+
+  /**
+   * 浏览器扩展：list / install / remove。
+   * 安装时若会话还没开扩展支持，重开一次会话；之后安装不再重开。
+   */
+  async function extensionAction(args = {}) {
+    const action = args.action
+    if (action === 'list') {
+      const result = await request('extensions.list')
+      const items = result.extensions ?? []
+      return {
+        extensions: items,
+        ...(items.length === 0
+          ? { hint: '当前没有加载任何扩展。用 ipsenav_extension {action:"install", spec:"<目录|.zip|.crx|32 位 Web Store ID>"} 装一个。' }
+          : {}),
+      }
+    }
+
+    if (action === 'install') {
+      const spec = typeof args.spec === 'string' ? args.spec.trim() : ''
+      if (!spec) {
+        throw Object.assign(
+          new Error('install 需要 spec：解压目录 / .zip / .crx / 32 位 Chrome Web Store ID'),
+          { code: 'INVALID_ARGUMENT' },
+        )
+      }
+      const untrusted = args.allowUntrusted === true
+      let reopened = false
+      if (!sessionId) {
+        sessionRuntime = true
+        if (untrusted) sessionUntrusted = true
+        await ensureSession()
+      } else if (!sessionRuntime || (untrusted && !sessionUntrusted)) {
+        await reopenForExtensions({ runtime: true, untrusted: untrusted || sessionUntrusted })
+        reopened = true
+      }
+      const result = await request('extensions.install', { spec })
+      rememberExtension(spec, result?.id)
+      return {
+        ...result,
+        ...(reopened ? { sessionReopened: true } : {}),
+        hint: reopened
+          ? '扩展已安装。为了启用扩展支持，浏览器会话重开了一次：cookie/profile 保留，之前打开的页面需要重新导航。'
+          : '扩展已安装。已打开的页面需要重新加载（ipsenav_act 里 navigate 或 reload）才会执行 content script。',
+      }
+    }
+
+    if (action === 'remove') {
+      const id = typeof args.id === 'string' ? args.id.trim() : ''
+      if (!id) throw Object.assign(new Error('remove 需要 id（用 ipsenav_extension {action:"list"} 拿）'), { code: 'INVALID_ARGUMENT' })
+      if (!sessionId) {
+        throw Object.assign(new Error('没有打开的浏览器会话：先 list 或 install'), { code: 'NO_SESSION' })
+      }
+      if (!sessionRuntime) {
+        throw Object.assign(
+          new Error('当前会话没有扩展支持；先 install 一个扩展（会自动重开会话），再 remove'),
+          { code: 'UNSUPPORTED' },
+        )
+      }
+      const result = await request('extensions.remove', { id })
+      forgetExtension(id)
+      return { ...result, hint: '已卸载。页面需要重新加载才会移除 content script 的效果。' }
+    }
+
+    throw Object.assign(new Error(`未知 action: ${action}（list / install / remove）`), { code: 'INVALID_ARGUMENT' })
   }
 
   async function loginAction(args = {}) {
@@ -550,6 +672,42 @@ function createRuntime() {
           },
         },
         execute: sessionAction,
+        timeoutMs: CALL_TIMEOUT_MS,
+      }),
+
+      tool({
+        name: 'ipsenav_extension',
+        description:
+          'Install, list or remove Chrome extensions in the Ipsenav browser (works on the virtual browser; '
+          + 'the user\'s own Chrome is never touched). `install` takes an absolute unpacked directory, '
+          + 'a .zip / .crx file, or a 32-character Chrome Web Store ID (http(s) URLs only with allowUntrusted). '
+          + 'The first install may restart the browser session with extension support: cookies and the profile survive, '
+          + 'but previously open pages must be navigated again; open pages also need a reload before content scripts run. '
+          + '`remove` takes the `id` from `list`. Extensions are arbitrary code: only install sources the user trusts.',
+        parameters: {
+          type: 'object',
+          required: ['action'],
+          properties: {
+            action: {
+              type: 'string',
+              enum: ['list', 'install', 'remove'],
+              description: 'List loaded extensions, install one, or remove one by id.',
+            },
+            spec: {
+              type: 'string',
+              description: 'install: absolute directory, .zip/.crx path, or 32-character Chrome Web Store ID.',
+            },
+            id: {
+              type: 'string',
+              description: 'remove: extension id shown by action "list".',
+            },
+            allowUntrusted: {
+              type: 'boolean',
+              description: 'install: allow an http(s) URL source (only when the user explicitly trusts it).',
+            },
+          },
+        },
+        execute: extensionAction,
         timeoutMs: CALL_TIMEOUT_MS,
       }),
 

@@ -300,6 +300,17 @@
 - **验证**：`test/media.test.js` 7 项——视口/整页/元素/裁剪截图与尺寸自洽、未知选择器 `TARGET_NOT_FOUND`、坏 clip `INVALID_ARGUMENT`、录一段后 Chrome 自己解码并拖动两个时间点比对画面、非录制状态 `stop` 与重复 `start` 报错；全量测试数见 [mvp.md](mvp.md)。
 - **状态**：已定（2026-12-02，插件 0.5.0）。
 
+### D34 · 把"装扩展"开放成插件工具（会话级、运行时加载）
+
+- **决策**：插件 0.6.0 新增 `ipsenav_extension`（`list` / `install` / `remove`），底层复用 v0.9 的 `extensions.list/install/remove` RPC，核心代码不动。来源：解压目录 / `.zip` / `.crx` / 32 位 Chrome Web Store ID；`http(s)` URL 需显式 `allowUntrusted:true`。
+- **会话策略**：默认会话仍然不装扩展（`--disable-extensions`）。第一次 `install` 时把当前会话关掉、用 `extensionRuntime:true` 重开（`--enable-unsafe-extension-debugging`），并记住装过的来源；之后安装/卸载不再重开。会话重开（`ipsenav_session close` 后再调用、或换 profile）时自动重装记住的来源——运行时装的扩展不跨浏览器进程；插件进程重启后清单不保留，需要重新安装。
+- **为什么必须走运行时**：系统 Chrome 137+ 移除了 `--load-extension`（pinned CfT 仍支持，但本机已删缓存、实际用的是系统 Chrome 158）；`Extensions.loadUnpacked` 在 Chrome 158 + `--enable-unsafe-extension-debugging` 下实测可用。
+- **实测（2026-12-02，Chrome 158.0.8127.37，isolated desktop）**：`install` 7ms 并返回 id `ohemppiafjhhfglnjfnfdelpcggifdha`；本地页 content script 生效（`waitFor` 表达式 968ms 通过）；`list` 读到 `state:ENABLED` / `location:UNPACKED`；`uninstall` 后 0 条；`.zip` 来源装/卸正常；缺 `spec`、坏路径都回 `INVALID_ARGUMENT`，未知 id 回 Chrome 原文 `Uninstall failed. Reason: could not find extension.`（包成 `INTERNAL`）；第一次安装返回 `sessionReopened:true`，第二次安装不再重开；`session close` 后 `list` 自动重装，id 相同。
+- **理由**：用户明确要求"LLM 能给虚拟浏览器装扩展"；工具名/描述显式，模型能直接调用；不碰用户日常 Chrome（往那里装仍然只能手动加载一次）。
+- **安全**：扩展是任意代码，来源是否可信由调用方负责（与 D17 一致，不做签名校验）；默认只允许本地来源，URL 需显式 `allowUntrusted`；只装进当前会话的浏览器。
+- **边界**：第一次安装会重开会话（页面丢失，profile/cookie 保留）；已打开页面需 reload 才有 content script；Web Store ID 依赖网络（本机到 `clients2.google.com` 可能超时）；插件重启后需重新安装。
+- **状态**：已定（2026-12-02，插件 0.6.0；核心版本不变）。
+
 ---
 
 ## 已否决

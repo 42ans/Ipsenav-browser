@@ -4,7 +4,7 @@
 >
 > 一句话：把 Ipsenav 包成 **DSH Host 插件**，用 6 个 `ipsenav_*` 工具通过 `ipsenav serve` 的 stdio JSON-RPC 驱动；第一版**不做** Client UI，登录用工具分三步完成（begin → 用户登录 → commit）。
 >
-> **2026-12-02 更新（插件 0.5.0）**：工具已到 **8 个**——新增 `ipsenav_screenshot`（视口/整页/元素/裁剪，落盘回路径）与 `ipsenav_record`（`start`/`stop`/`status`，录成带正确时长的 `.webm`）。录屏在同一个浏览器的**离屏窗口**里用 WebCodecs 编码，不新增可见标签、不抢焦点；实现与实测见 D33 和 [03-contract.md](03-contract.md) 的「截图与录屏（v0.19）」。登录链路（D32 的可见无痕窗口）未改动。
+> **2026-12-02 更新（插件 0.6.0）**：工具已到 **9 个**——新增 `ipsenav_extension`（`list`/`install`/`remove`，目录 / `.zip` / `.crx` / 32 位 Web Store ID），让模型能给**会话浏览器**装扩展；第一次装会重开一次会话以启用运行时扩展，之后不再重开，装过的扩展在会话重开时自动重装。实测见第 13 节。此前：**2026-12-02 更新（插件 0.5.0）**——新增 `ipsenav_screenshot`（视口/整页/元素/裁剪，落盘回路径）与 `ipsenav_record`（`start`/`stop`/`status`，录成带正确时长的 `.webm`）；录屏在同一个浏览器的**离屏窗口**里用 WebCodecs 编码，不新增可见标签、不抢焦点；实现与实测见 D33 和 [03-contract.md](03-contract.md) 的「截图与录屏（v0.19）」。登录链路（D32 的可见无痕窗口）未改动。
 
 ## 1. 当前状态（2026-12-01，已复验）
 
@@ -52,7 +52,7 @@
 | 决定 | 默认 | 理由 |
 |---|---|---|
 | 插件形态 | **Host-only bundle**（无 Client UI、无面板按钮） | 最小可用；UI 放第二版 |
-| 工具 | 6 个：`ipsenav_observe` / `ipsenav_act` / `ipsenav_extract` / `ipsenav_state` / `ipsenav_session` / `ipsenav_login`（v0.19 起 8 个，补 `ipsenav_screenshot` / `ipsenav_record`） | 覆盖"看 / 动 / 抽 / 状态 / 会话 / 登录 / 截图 / 录屏" |
+| 工具 | 9 个：`ipsenav_observe` / `ipsenav_act` / `ipsenav_extract` / `ipsenav_state` / `ipsenav_session` / `ipsenav_login` / `ipsenav_screenshot` / `ipsenav_record` / `ipsenav_extension`（0.6.0 起补扩展） | 覆盖"看 / 动 / 抽 / 状态 / 会话 / 登录 / 截图 / 录屏 / 扩展" |
 | 工具前缀 | `ipsenav_` | 避免和其他插件的 `browser_*` 撞名 |
 | 会话 | 插件进程内**一个** session，首次调用惰性 `session.open`；`ipsenav_session` 可 open/close/status | 简单；多 agent 并发留到下一版 |
 | profile | 默认 `work`；环境变量 `IPSENAV_DSH_PROFILE` 可覆盖；`ipsenav_session({action:"open", profile})` 可换 | 登录态要跨会话，一次性 profile 没意义 |
@@ -167,6 +167,7 @@ dsh/ipsenav-browser/
 | `ipsenav_extract` | `mode`（fields/table/links/text）、`spec`（object/json）或平铺参数 | `extract {sessionId, ...}` | 确定性抽取 |
 | `ipsenav_state` | — | `state {sessionId}` | URL/标签/加载/错误 |
 | `ipsenav_session` | `action`（open/close/status）、`profile?` | `session.open/close/list` | open 可换 profile；status 返回当前 id/URL |
+| `ipsenav_extension` | `action`（list/install/remove）、`spec?`、`id?`、`allowUntrusted?` | `extensions.list/install/remove` | install 首次会重开会话（扩展支持）；扩展是任意代码，来源由调用方负责 |
 | `ipsenav_login` | `action`（begin/commit/cancel）、`loginId?`、`replace?` | `login.begin/commit/cancel` | 描述必须写：**只在用户明确要求登录时调用**；会弹出一个可见浏览器窗口；提交后只复制 cookie |
 
 错误处理：RPC 错误 → `throw new Error('[CODE] message')`；工具结果里不要出现 cookie 值。
@@ -277,4 +278,18 @@ dsh/ipsenav-browser/
 | 焦点 | 录屏窗口用 `background:true` 创建，不抢焦点；随后 `Page.bringToFront` 把被录页面拿回前台，编码不受影响；录屏窗口不出现在 `state.tabs` / `tab.list` |
 | 环境变量 | `IPSENAV_DSH_MEDIA_DIR` 可改截图/录屏默认目录（默认 `<临时目录>/ipsenav-dsh`） |
 | 版本 | 插件 `0.5.0`、核心 `0.19.0`；全量测试 **183 项**（181 过 + 2 跳过） |
+
+## 13. 实施记录（2026-12-02：扩展安装，插件 0.6.0）
+
+| 项 | 结果 |
+|---|---|
+| 工具 | `ipsenav_extension`：`list` / `install` / `remove`；来源 解压目录 / `.zip` / `.crx` / 32 位 Web Store ID，`http(s)` URL 需 `allowUntrusted:true` |
+| 底层 | 复用 v0.9 的 RPC `extensions.list/install/remove`；核心代码不动，改动只在 `dsh/ipsenav-browser/index.js` |
+| 会话策略 | 默认不装扩展；第一次 `install` 时关掉会话、带 `extensionRuntime:true` 重开（`--enable-unsafe-extension-debugging`），记住装过的 spec；之后安装/卸载不重开；会话重开时自动重装（运行时扩展不跨浏览器进程） |
+| 为什么走运行时 | 系统 Chrome 137+ 已移除 `--load-extension`；本机没装 pinned CfT，用的是系统 Chrome 158，`Extensions.loadUnpacked` 是唯一路径（实测可用） |
+| 实测（Chrome 158.0.8127.37，isolated desktop） | install **7ms**，id `ohemppiafjhhfglnjfnfdelpcggifdha`；本地页 content script 生效（`waitFor` 表达式 968ms 通过）；`list` 读到 `state:ENABLED` / `location:UNPACKED`；uninstall 后 0 条；`.zip` 来源装/卸正常；首次 `sessionReopened:true`、第二次不重开；`session close` 后 `list` 自动重装（同一 id） |
+| 错误面 | 缺 spec / 坏路径 → `INVALID_ARGUMENT`；未知 id → Chrome 原文 `Uninstall failed. Reason: could not find extension.`（包成 `INTERNAL`）；没有会话时 remove → `NO_SESSION` |
+| 安全 | 只装进当前会话的浏览器，不碰用户日常 Chrome；不做签名校验（与 D17 一致）；默认只允许本地来源，URL 需显式 `allowUntrusted` |
+| 限制 | 第一次安装会重开会话（页面丢失，profile/cookie 保留）；已打开页面需 reload 才有 content script；插件进程重启后清单不保留；Web Store ID 依赖网络（本机到 `clients2.google.com` 可能超时） |
+| 版本 | 插件 `0.6.0`、核心 `0.19.0`；全量测试仍 **183 项**（本次是插件侧能力，核心测试未变；插件行为用真实调用验证） |
 

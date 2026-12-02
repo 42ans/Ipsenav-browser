@@ -57,7 +57,7 @@ README.md
 | P1 最小闭环 | 完成（Windows 路线）：固定版本 Chromium 可自下载安装，默认在隔离桌面上有头启动，CDP 链路已通；Xvfb + XTest 未做 |
 | P2 契约实现 | 基本完成：`act`/`observe`/`extract`/`state` + 增量、遮挡、多标签、对话框、上传下载、历史、视口、拖拽（指针式 + HTML5 投放）、iframe、视觉层 L1/L2、事件订阅、目标解析与高阶工具、开发者脚本、扩展加载、**观察 v2（outline/focus/cursor）与 OCR**、**LLM brief（自由文本）**、**持久 profile（v0.12）**、**崩溃自愈（v0.13）**、**extract 与 compact（v0.15）**、**登录态导入（v0.16）**、**内置登录窗口（v0.17）**、**截图与录屏（v0.19）**；L3 实时帧流未做 |
 | P3 拟人层 | 部分：轨迹与时序已可量化，滚动惯性已做；v0.8 补齐键盘/IME/指针细节；v0.15 补了过冲/修正与非均匀步进（`dt` 离散度 0.55）；**真人对照基线仍未采集**（`trace-report.js --human 20`） |
-| P4 宿主集成 | **Host-only 插件已落地**：`dsh/ipsenav-browser/`（`@local/ipsenav-browser` v0.5.0，**8 个** `ipsenav_*` 工具：state / observe / screenshot / record / act / extract / session / login），已装进 profile；`state`/`observe`/`act`/`extract`/`session` 与真实站点（42ans.com）登录态转移均实测通过；截图/录屏已实测（D33）；Client UI / 登录按钮未做 |
+| P4 宿主集成 | **Host-only 插件已落地**：`dsh/ipsenav-browser/`（`@local/ipsenav-browser` v0.6.0，**9 个** `ipsenav_*` 工具：state / observe / screenshot / record / act / extract / session / extension / login），已装进 profile；`state`/`observe`/`act`/`extract`/`session` 与真实站点（42ans.com）登录态转移均实测通过；截图/录屏已实测（D33）；扩展安装已实测（D34）；Client UI / 登录按钮未做 |
 | P5 人头通道 | 未开始（隔离桌面已具备"切到 visible 就能接管"的基础） |
 
 实现与实测见 [mvp.md](mvp.md)；痕迹体检见 [mvp.md](mvp.md) 第 6 节。
@@ -71,15 +71,17 @@ README.md
 > **2026-12-02：内嵌登录视图已撤回**（D32，插件 0.4.0）。D31 的帧 + 输入转发链路（`src/login-viewer.js`、插件 `viewer.js`/`client.js`、`login.view`/`login.input`/`login.navigate`、`IPSENAV_VIEWER_*`、`test/login-viewer.test.js`）全部删除；`login.begin` 只回 `surface:"window"`，登录就是 v0.17 的**可见**无痕窗口。撤回理由见 D32：**登录态归属**（WebUI 里 iframe 原生渲染 = 登录态在用户浏览器，插件两侧都读不到；磁盘 cookie 库被 App-Bound 挡住）、**站点拒绝被嵌入**（实测 `x-frame-options: DENY`；通用工具不能按站点写改写代理）、以及帧链路的维护面（`login.view` 单帧 42.1ms、5–8fps、IME 与坐标全要自己背）。插件回到纯 Host 半边。
 >
 > **2026-12-02：截图 + 录屏已落地**（D33，插件 **0.5.0**，工具 **8 个**）。`ipsenav_screenshot` 落盘整页/元素/裁剪截图并回路径与像素尺寸；`ipsenav_record` 录 `.webm`（screencast 取帧 → 同浏览器离屏窗口里 WebCodecs VP8 编码 → `src/webm.js` 自封容器，带 `Duration`/`Cues`，能拖进度条）。不要退回 MediaRecorder（无 Duration）、也不要把编码器塞进后台标签（只排队不出块）或被录页面（污染主世界、导航即失效）。默认落盘目录 `<临时目录>/ipsenav-dsh`，可用 `IPSENAV_DSH_MEDIA_DIR` 覆盖。
+>
+> **2026-12-02：扩展安装已开放给模型**（D34，插件 **0.6.0**，工具 **9 个**）。新增 `ipsenav_extension`（`list` / `install` / `remove`），来源支持解压目录 / `.zip` / `.crx` / 32 位 Web Store ID。默认会话不装扩展；第一次安装时关掉会话、用 `extensionRuntime:true` 重开（`--enable-unsafe-extension-debugging`）并记住来源，之后安装/卸载不再重开；会话重开时自动重装。系统 Chrome 137+ 已移除 `--load-extension`，所以只能走运行时 `Extensions.loadUnpacked`（Chrome 158 实测 7ms、content script 生效）。**不要**把"装进用户日常 Chrome"当成能程序化做的事——那仍然只能手动加载一次。
 
 **v0.17 之后，优先级仍是"验收"而不是"再加原语"：** 拟人、抽取、凭据、登录态（两种入口）已落地，但 01-goal 的验收基准（恐龙 30 秒 + 与人类不可区分）一次都没跑过。登录态只是让"真实站点验收"这条路更容易走（不用每次手登），不改变验收次序。下一步：
 
 1. **真人基线**——`scripts/trace-report.js --human 20` 采一段真人操作，把 `dt` 分布 / 移动密度 / 停顿时长与 T0 做统计对照；这是 P3 退出条件唯一缺的一手数据；
 2. **游戏验收 harness**——恐龙或自建 canvas fixture：30 秒存活 + 回放事件序列对比，顺带量"感知-决策-动作"闭环频率（至今未测）；需要先决定用 L3 帧流还是带时间轴的动作序列盲打；
 3. **核心稳健性**——并发多会话实测、代理配置（会话崩溃自愈已在 v0.13 落地：同 profile 重启、回原 URL、不重放动作）；
-4. **扩展常驻**——持久 profile 已能保留扩展数据，但 Chrome 不带 `--extension` 不会加载 unpacked 扩展（v0.12 实测）；要让"装一次可复用"成立，需扩展缓存 + 启动策略，并补 Web Store 可达环境的验证；
+4. **扩展常驻**——插件 0.6.0 已能让模型给会话装扩展（运行时 `Extensions.loadUnpacked`，会话重开自动重装），但插件进程重启后清单不保留；持久 profile 下 Chrome 仍不会自动加载 unpacked 扩展（v0.12 实测）；要让"装一次可复用"真正成立，需要扩展缓存 + 启动策略，并补 Web Store 可达环境的验证；
 5. **跨平台**——Linux 用 Xvfb、macOS 用无窗口合成，先 spike 再决定；
-6. **DSH 适配器**——第一版已落地（`dsh/ipsenav-browser/`，见 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md) 第 11 节）：Host-only、6 个工具、单会话；下一步是 Client UI（登录按钮 / 会话面板）、多会话并发，以及在真实站点上验证 `login commit`；
+6. **DSH 适配器**——第一版已落地（`dsh/ipsenav-browser/`，见 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md) 第 11–13 节）：Host-only、9 个工具、单会话；下一步是 Client UI（登录按钮 / 会话面板）、多会话并发，以及在真实站点上验证 `login commit`；
 7. **观察者接口（可选，宿主侧）**——用 outline/compact/focus/cursor/ocr 驱动外部摘要/选焦模型；核心保持零模型、零依赖；
 8. **LLM observe 真实 API 验证**——v0.11 已用 `deepseek-flash` 跑过 8 个任务（概括/大页检索/OCR/整页总结/新闻检索/长文摘要/深层条款/负面问题，合计 10,079 tokens，约 2–3 分钱）；负面问题未编造。样本仍小，下一步扩大页面类型与问题类型，重点看证据截断时的召回质量。
 

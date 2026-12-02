@@ -16,6 +16,7 @@
 | `ipsenav_act` | 一次调用执行一串动作原语（navigate / click / fill / key.text / waitFor …） |
 | `ipsenav_extract` | 确定性抽取：表单字段、表格、链接、正文（不调用模型） |
 | `ipsenav_session` | 查看 / 打开 / 关闭浏览器会话（可换 profile） |
+| `ipsenav_extension` | 给会话浏览器装 / 列 / 卸扩展：解压目录、`.zip`、`.crx`、32 位 Web Store ID；第一次装会重开一次会话 |
 | `ipsenav_login` | 三步登录：`begin` 打开一个**可见**的无痕登录窗口 → 用户在里面登录 → `commit` 只复制 cookie 并关窗 |
 
 ## 截图与录屏
@@ -24,6 +25,15 @@
 - 默认落在 `<临时目录>/ipsenav-dsh/`（文件名带时间戳），可用 `IPSENAV_DSH_MEDIA_DIR` 换目录，也可以在调用时传 `path`。
 - 截图：默认当前视口；`fullPage` 抓整个文档（超长页面会被截断并在 `clamped` 里说明）；`selector` 抓单个元素；`clip` 用文档坐标 `[x, y, w, h]` 精确裁。
 - 录屏：`start` 后立刻开始采集（默认 10fps，`maxMs` 到点自动停），`stop` 写文件。画面来自浏览器自己的渲染，编码器跑在同一个浏览器的**离屏窗口**里——不会多出标签页、不抢被录页面的焦点，`.webm` 带正确时长、可拖动进度条。
+
+## 扩展
+
+- `ipsenav_extension {action:"install", spec:"..."}`：来源可以是解压目录、`.zip`、`.crx`，或 32 位 Chrome Web Store ID；从任意 `http(s)` URL 装需要显式 `allowUntrusted:true`。
+- 默认会话**不加载任何扩展**。第一次安装时，插件会把当前会话关掉再重开（带 `--enable-unsafe-extension-debugging`）：cookie 与 profile 保留，但之前打开的页面需要重新导航；之后再装 / 卸不会重开。
+- 装过的扩展会在会话重开（`ipsenav_session {action:"close"}` 后再次调用、或换 profile）时自动重装；插件进程重启后这份清单不保留，需要重新安装——运行时装的扩展不跨浏览器进程。
+- 已打开的页面需要重新加载才会执行 content script：用 `ipsenav_act` 的 `navigate` 或 `reload` 刷新。
+- 扩展是任意代码，来源是否可信由调用方负责（与核心一致，不做签名校验）；扩展只装在当前会话的浏览器里，**不碰你日常使用的 Chrome**。
+- 系统 Chrome 137+ 已移除 `--load-extension`，所以这里走运行时 `Extensions.loadUnpacked`；本机没装固定版本 CfT 时用的就是系统 Chrome（158 实测可用）。Web Store ID 需要能连 `clients2.google.com`，连不上时优先用本地目录 / `.zip` / `.crx`。
 
 ## 登录（不碰密码）
 

@@ -44,6 +44,16 @@ v0.19.0 新增——**截图落盘 + 录屏**（DSH 插件补 `ipsenav_screensho
 
 为什么不用 MediaRecorder（流式 WebM 没有 Duration、后台标签一个字节都不出）与为什么必须"离屏窗口"（后台标签的 `VideoEncoder` 只排队不出块）、首个编码器 4.6s → 软件编码 16ms 的预热数据，见 [04-decisions.md](04-decisions.md) D33。
 
+插件 0.6.0 新增——**给会话浏览器装扩展**（`ipsenav_extension`；核心 RPC 仍复用 v0.9 的 `extensions.*`）：
+
+| 项 | 内容 | 实测（本机） |
+|---|---|---|
+| 工具 | `list` / `install` / `remove`；来源是解压目录 / `.zip` / `.crx` / 32 位 Web Store ID，`http(s)` URL 需 `allowUntrusted` | 系统 Chrome 158：本地目录装载 **7ms** 并返回 id；`.zip` 来源装/卸正常；缺 spec、坏路径报 `INVALID_ARGUMENT` |
+| 会话 | 默认不装扩展；第一次 install 重开会话（`extensionRuntime`）并记住来源；会话重开时自动重装；插件进程重启后清单不保留 | 首次 `sessionReopened:true`、第二次安装不再重开；`session close` 后 `list` 自动重装（同一 unpacked id） |
+| 效果与边界 | content script 在已打开页面上要 reload 才生效；不碰用户日常 Chrome；不做签名校验 | 本地页 `waitFor` 表达式 **968ms** 通过；`list` 显示 `state:ENABLED` / `location:UNPACKED`；卸载后 0 条 |
+
+原因：系统 Chrome 137+ 移除了 `--load-extension`，只能走运行时 `Extensions.loadUnpacked`（Chrome 158 + `--enable-unsafe-extension-debugging` 实测可用），见 D34。
+
 v0.16.0 新增——**登录态导入：不用密码，AI 也能用已登录的浏览器**：
 
 | 项 | 内容 | 实测（本机） |
@@ -546,10 +556,10 @@ scripts/
 2. **游戏验收 harness**：选恐龙或自建 canvas fixture，做 30 秒存活 + 回放事件序列对比，顺带量"感知-决策-动作"闭环频率（至今未测）；
 3. **L3 帧流**：canvas/游戏/动画的前提；没有它，`observe` 只能靠 L1/L2 截图，游戏验收只能盲打；
 4. **核心稳健性**：并发多会话实测、代理配置——会话崩溃自愈已在 v0.13 落地；
-5. **扩展常驻**：命名 profile 已能保留扩展数据，但 Chrome 不会在不带 `--extension` 时加载 unpacked 扩展；让"装一次可复用"真正成立，需要扩展缓存 + 启动参数策略，并补 Web Store 可达环境的验证；
+5. **扩展常驻**：插件 0.6.0 已能让模型给会话装扩展（运行时），但插件进程重启后清单不保留；命名 profile 已能保留扩展数据，Chrome 仍不会在不带 `--extension` / `--load-extension` 时加载 unpacked 扩展；让"装一次可复用"真正成立，需要扩展缓存 + 启动参数策略，并补 Web Store 可达环境的验证；
 6. **跨平台**：Linux 用 Xvfb、macOS 用无窗口合成，先做可行性 spike，不预设；
 7. **跨平台 pin**：在 linux64 / mac-arm64 上各装一次，把 sha256 写回 `runtime.json`（`pin-runtime.js` 已就绪）；
-8. **DSH 适配器**：**已落地**——0.1.0 Host-only（6 个 `ipsenav_*` 工具，单会话、默认 profile `work`）；0.2.0 曾加内嵌登录面板，0.4.0 按 D32 撤回，`login.begin` 回到 `surface:"window"`（可见无痕窗口）。已实测 `state`/`observe`/`act`/`extract`/`session` 与 `login begin→commit→cancel`，真实站点登录态转移通过（2 条 cookie，新会话即登录态）；登录窗口的 CfT 测试版横幅已关（D29）。仍缺：多会话、Client UI（会话面板 / 插件详情页 / 登录按钮）；细节见 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md) 第 11 节；
+8. **DSH 适配器**：**已落地**——0.1.0 Host-only（6 个 `ipsenav_*` 工具，单会话、默认 profile `work`）；0.2.0 曾加内嵌登录面板，0.4.0 按 D32 撤回，`login.begin` 回到 `surface:"window"`（可见无痕窗口）；0.5.0 补截图/录屏（8 个工具），0.6.0 补扩展安装（9 个工具）。已实测 `state`/`observe`/`act`/`extract`/`session` 与 `login begin→commit→cancel`，真实站点登录态转移通过（2 条 cookie，新会话即登录态）；截图/录屏/扩展安装均实测。仍缺：多会话、Client UI（会话面板 / 插件详情页 / 登录按钮）；细节见 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md) 第 11–13 节；
 9. **观察者接口（可选，宿主侧）**：用 outline/compact/focus/cursor/ocr 驱动一个外部摘要/选焦模型；核心保持零模型、零依赖；
 10. **LLM observe 真实 API 验证扩面**：v0.11 已跑 8 个任务；下一步扩大页面类型与问题类型，重点看证据截断时的召回质量；
 11. **登录态补全**：内置窗口（v0.17）已覆盖"不想装扩展"的场景；仍缺 localStorage/IndexedDB 复制、扩展上架 Web Store、以及导入后"哪些站点已登录"的只读探测。
