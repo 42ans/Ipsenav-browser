@@ -40,7 +40,7 @@
 
 | 原语 | 参数 | 说明 |
 |---|---|---|
-| `navigate` | `url`、`waitUntil` | 复用当前 tab，不默认开新窗口 |
+| `navigate` | `url`、`waitUntil` | 复用当前 tab，不默认开新窗口；允许 `http(s)` / `file` / `data` / `about` / `chrome-extension`（扩展页路径从 `extensions.*` 的 `pages` 来，v0.20） |
 | `reload` / `back` / `forward` | — | |
 | `tab.list` / `tab.switch` / `tab.open` / `tab.close` | `targetId` | 以 CDP target id 为准，不以 URL 猜测 |
 | `frame.select` | `frameId` 或索引 | iframe 内操作的入口 |
@@ -220,14 +220,15 @@ RPC：`eval`、`script.add`、`script.remove`、`script.list`。CLI：`ipsenav e
 | 能力 | 参数 | 说明 |
 |---|---|---|
 | `session.open` | `extensions: [spec]`、`extensionRuntime?: bool`、`allowUntrustedExtensions?: bool` | `spec` 可为目录 / `.zip` / `.crx` / 32 位 Web Store ID / http(s) URL（最后一种必须 allowUntrusted） |
-| `extensions.list` | — | `{id, name, version, state, location, path, source, spec}` |
-| `extensions.install` | `spec` | 运行时安装；需要 `extensionRuntime`；返回 `reloadRequired` |
+| `extensions.list` | — | `{id, name, version, state, location, path, source, spec, pages?}`；`pages` = `{popup?, options?, sidePanel?}`（manifest 声明） |
+| `extensions.install` | `spec` | 运行时安装；需要 `extensionRuntime`；返回 `reloadRequired` 与 `pages` |
 | `extensions.remove` | `id` | 运行时卸载；需要 `extensionRuntime` |
 
 规则：
 - 启动时加载用 `--load-extension`；运行时用 CDP `Extensions.loadUnpacked/uninstall`（实验性，需要 `--enable-unsafe-extension-debugging`）；
 - 默认不装任何扩展；默认装进一次性 profile（有命名 profile 时扩展状态随该 profile 保留）；CRX 头只剥不验签；
-- 已打开页面在安装后需要 reload 才能看到新 content script。
+- 已打开页面在安装后需要 reload 才能看到新 content script；
+- 扩展页可以当标签页导航（`chrome-extension://<id>/<popup|options 页>`，v0.20），之后按普通页面 `observe` / `act` / `eval`；真正的工具栏弹窗不在 CDP 页面域里，核心不提供"点工具栏图标"，DSH 插件用 `chrome.action.openPopup()` + `tab.switch` 实现（D35）。
 
 ## 持久 profile（v0.12）
 
@@ -465,7 +466,7 @@ RPC：`eval`、`script.add`、`script.remove`、`script.list`。CLI：`ipsenav e
 
 | code | 含义 | 建议动作 |
 |---|---|---|
-| `TARGET_GONE` | ref/元素已失效 | 重新 `observe` 后重试 |
+| `TARGET_GONE` | ref/元素已失效；或活动标签被外部关掉（例如扩展工具栏弹窗失焦），已自动切到另一个标签 | 重新 `observe` 后重试；act 里出错的那一步可能没执行 |
 | `TIMEOUT` | `waitFor` 超时 | 检查条件、重试或降级 |
 | `FOCUS_LOST` | 窗口/输入框失焦 | 重新聚焦后重试 |
 | `NAVIGATION_INTERRUPTED` | 导航打断动作，或导航直接失败（`net::ERR_*`，消息里带人话解释） | 等待加载完成后重试；网络类错误先确认目标站点可达 |

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { CDP } from './cdp.js';
 import { launchChrome } from './chrome.js';
 import { resolveChrome } from './runtime.js';
-import { prepareExtension, prepareExtensions } from './extensions.js';
+import { prepareExtension, prepareExtensions, readManifest, extensionPages } from './extensions.js';
 import { CDPInput } from './input-cdp.js';
 import { runSteps } from './actions.js';
 import { observe } from './observe.js';
@@ -59,6 +59,12 @@ function normalizeClip(clip) {
     ...(Number(clip.scale) > 0 ? { scale: Number(clip.scale) } : {}),
   };
 }
+
+/**
+ * 活动标签的 CDP page session 被关掉时 Chrome 返回的几种报错文本
+ * （扩展工具栏弹窗失焦自动关闭、用户从浏览器 UI 关标签等）。
+ */
+const TARGET_CLOSED = /Session with given id not found|No target with given id|Target closed|Cannot find context with specified id/i;
 
 /**
  * 崩溃恢复后 act 的返回：形状对齐 runSteps 的"步骤前失败"（DIALOG_BLOCKING），
@@ -182,6 +188,7 @@ export class Session {
     this.lastRecoveryError = null;
     this.recoveryDisabled = false;
     this.recovering = null;
+    this.recoveringTarget = null;
     this.recoverAttempts = 2;
     /** 用户显式设过的视口，恢复后要重放（null 表示没设过）。 */
     this.viewportOverride = null;
@@ -460,7 +467,7 @@ export class Session {
         recoverable: this.recoverEnabled,
       });
     }
-    return this.cdp.send(method, params, sessionId).catch((error) => {
+    return this.cdp.send(method, params, sessionId).catch(async (error) => {
       // 断开瞬间在途的命令会以普通 Error 被拒绝；统一翻译成契约里的 SESSION_LOST。
       if (this.cdp?.closed && !(error instanceof IpsenavError)) {
         this.lost = true;
@@ -468,6 +475,15 @@ export class Session {
           scope: 'browser',
           recoverable: this.recoverEnabled,
         });
+      }
+      // 活动标签被关掉：切到另一个标签，并把错误说清楚（不重放失败的命令）。
+      if (sessionId && sessionId === this.pageSession && TARGET_CLOSED.test(error?.message ?? '')) {
+        const recovered = this.recoveringTarget ? null : await this.#recoverPageTarget().catch(() => null);
+        throw new IpsenavError(
+          Codes.TARGET_GONE,
+          `当前标签页已关闭（例如扩展工具栏弹窗失焦）${recovered ? `，已切到 ${recovered.url || '另一个标签'}` : ''}；请重试这一步（关闭前那一步可能没有执行）`,
+          { scope: 'page', recovered: Boolean(recovered), switchedTo: recovered?.targetId ?? null },
+        );
       }
       throw error;
     });
@@ -911,6 +927,16 @@ export class Session {
     return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
   }
 
+  /** 读扩展 manifest 里声明的 UI 页；读不到就返回空对象（不影响扩展本身）。 */
+  async #pagesOf(dir) {
+    try {
+      const { manifest } = await readManifest(dir);
+      return extensionPages(manifest);
+    } catch {
+      return {};
+    }
+  }
+
   /** 列出本会话的扩展（启动时加载的 + 运行时安装的 + 实际状态）。 */
   async listExtensions() {
     if (this.extensions.length === 0 && !this.extensionRuntime) return [];
@@ -948,6 +974,9 @@ export class Session {
         spec: null,
       });
     }
+    for (const entry of result) {
+      if (entry.path) entry.pages = await this.#pagesOf(entry.path);
+    }
     return result;
   }
 
@@ -982,6 +1011,7 @@ export class Session {
       version: prepared.version,
       path: prepared.dir,
       source: prepared.source,
+      pages: await this.#pagesOf(prepared.dir),
       reloadRequired: true,
       alreadyLoaded: false,
     };
@@ -1001,7 +1031,9 @@ export class Session {
     if (typeof url !== 'string' || !url.trim()) {
       throw new IpsenavError(Codes.INVALID_ARGUMENT, 'navigate 需要 url');
     }
-    if (!/^(https?|file|data|about):/i.test(url)) {
+    // `chrome-extension:` 是扩展自己的页面（popup / options / side panel），
+    // 装进会话的扩展要用它才能把扩展 UI 打开成标签页来操作。
+    if (!/^(https?|file|data|about|chrome-extension):/i.test(url)) {
       throw new IpsenavError(Codes.INVALID_ARGUMENT, `不支持的 URL: ${url}`);
     }
     this.refs.clear();
@@ -1390,6 +1422,37 @@ export class Session {
       await sleep(50);
     }
     return false;
+  }
+
+  /**
+   * 活动标签没了（弹窗失焦关闭、从浏览器 UI 关标签）：切到另一个还活着的标签，
+   * 没有就新建一个 about:blank。只换目标，不重放失败的命令。
+   */
+  async #recoverPageTarget() {
+    if (this.recoveringTarget) return null;
+    this.recoveringTarget = (async () => {
+      const tabs = await this.listTabs().catch(() => []);
+      for (const tab of tabs) {
+        if (tab.targetId === this.targetId) continue;
+        try {
+          await this.switchTab(tab.targetId);
+          // 弹窗窗口正在关闭时焦点可能还在它身上，Page.bringToFront 会被无视；
+          // 等一拍再提到前台，否则 AX 树可能拿到空快照（observe 看到 0 个节点）。
+          await sleep(80);
+          await this.send('Page.bringToFront').catch(() => {});
+          return { targetId: tab.targetId, url: tab.url };
+        } catch {
+          // 这个也刚没了，试下一个
+        }
+      }
+      const created = await this.cdp.send('Target.createTarget', { url: 'about:blank' });
+      await this.#attachTarget(created.targetId);
+      await this.switchTab(created.targetId);
+      return { targetId: created.targetId, url: 'about:blank' };
+    })().finally(() => {
+      this.recoveringTarget = null;
+    });
+    return this.recoveringTarget;
   }
 
   async #attachTarget(targetId) {    const existing = this.pageTargets.get(targetId);

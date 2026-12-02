@@ -13,10 +13,10 @@
 | `ipsenav_observe` | 语义快照：`outline`（默认）/ `compact` / `focus` / `cursor` / `semantic` / `brief` / `ocr` / `thumb` / `region`；`thumb` / `region` 可加 `saveTo`（绝对路径）把截图落盘 |
 | `ipsenav_screenshot` | 截图落盘：视口 / 整页（`fullPage`）/ 单个元素（`selector`）/ 精确裁剪（`clip`）；回路径、格式、像素尺寸 |
 | `ipsenav_record` | 录屏成 `.webm`：`start` → 做页面动作 → `stop` 落盘；回路径、时长、尺寸、帧数 |
-| `ipsenav_act` | 一次调用执行一串动作原语（navigate / click / fill / key.text / waitFor …） |
+| `ipsenav_act` | 一次调用执行一串动作原语（navigate / click / fill / key.text / waitFor / eval …），含 `tab.list/open/switch/close` 多标签步骤 |
 | `ipsenav_extract` | 确定性抽取：表单字段、表格、链接、正文（不调用模型） |
 | `ipsenav_session` | 查看 / 打开 / 关闭浏览器会话（可换 profile） |
-| `ipsenav_extension` | 给会话浏览器装 / 列 / 卸扩展：解压目录、`.zip`、`.crx`、32 位 Web Store ID；第一次装会重开一次会话 |
+| `ipsenav_extension` | 给会话浏览器装 / 列 / 卸 / 打开扩展：解压目录、`.zip`、`.crx`、32 位 Web Store ID；`pages` 报 popup/options；`popup` 打开真正的工具栏弹窗；第一次装会重开一次会话 |
 | `ipsenav_login` | 三步登录：`begin` 打开一个**可见**的无痕登录窗口 → 用户在里面登录 → `commit` 只复制 cookie 并关窗 |
 
 ## 截图与录屏
@@ -34,6 +34,10 @@
 - 已打开的页面需要重新加载才会执行 content script：用 `ipsenav_act` 的 `navigate` 或 `reload` 刷新。
 - 扩展是任意代码，来源是否可信由调用方负责（与核心一致，不做签名校验）；扩展只装在当前会话的浏览器里，**不碰你日常使用的 Chrome**。
 - 系统 Chrome 137+ 已移除 `--load-extension`，所以这里走运行时 `Extensions.loadUnpacked`；本机没装固定版本 CfT 时用的就是系统 Chrome（158 实测可用）。Web Store ID 需要能连 `clients2.google.com`，连不上时优先用本地目录 / `.zip` / `.crx`。
+- **操作扩展 UI**：`install` / `list` 会返回 `pages`（popup / options / sidePanel）。扩展页可以当标签页打开：`ipsenav_act {op:"tab.open", url:"chrome-extension://<id>/popup.html"}`；工具里的按钮、输入框和普通网页一样用 `observe` / `act` 操作。
+- **工具栏弹窗**：`ipsenav_extension {action:"popup", id:"<id>"}` 会先打开扩展页标签，在扩展上下文里调 `chrome.action.openPopup()`，再把真正的工具栏弹窗切成当前目标（viewport 约 244×114）。之后 `observe` / `act` / `screenshot` 都作用在弹窗上。弹窗**失去焦点就关**（切回别的标签、或扩展自己关闭），关闭后 target 失效，需要时再调一次 `popup`。
+- **content script 的 UI**（含 open shadow root）就是页面 DOM，`observe` 能看到、`act` 能点。
+- **够不到的面**：浏览器级快捷键（`chrome.commands`）、原生右键菜单、地址栏/书签栏等产品外壳。`sidepanel.html` 能当标签页开，但 `chrome.sidePanel.open()` 需要用户手势。
 
 ## 登录（不碰密码）
 
@@ -63,5 +67,7 @@
 - 同一 profile 同时只能被一个进程占用；被占用时工具返回 `PROFILE_BUSY`，需要先关掉另一个会话。
 - Ipsenav 的 RPC 逐条串行处理：`ipsenav_act` 执行期间，其它 Ipsenav 工具会排队。
 - `SESSION_LOST`（浏览器崩溃/被杀）不会自动重放动作；先 `ipsenav_session {action:"status"}` 确认，再决定是否重发。
+- 活动标签被外部关掉（比如扩展弹窗失焦自动消失）时，下一次调用会收到 `TARGET_GONE` 并自动切到另一个标签；`act` 里出错的那一步可能没有执行，重试前先看一眼 `state`。
+- 扩展工具栏弹窗一次只有一个；每次 `popup` 都是新的 target id，弹窗关闭后旧 id 失效。`chrome.commands` 快捷键、原生右键菜单、side panel 真面板不在可操作范围（扩展页可以当标签页开）。
 - 依赖本机 Ipsenav 仓库与其固定版本 Chrome；仓库不在默认路径时用 `IPSENAV_DSH_REPO` 指定。
 - 登录窗口借用你的桌面：它出现时别把它当成日常浏览器——它是无痕的，关掉就什么都不留。

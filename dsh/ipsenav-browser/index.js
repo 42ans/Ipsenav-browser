@@ -254,6 +254,18 @@ function createRuntime() {
     }
   }
 
+  /** 只读工具：活动标签刚被关掉时（例如扩展弹窗失焦）自动重试一次。 */
+  async function requestRead(method, params = {}) {
+    try {
+      return await request(method, params)
+    } catch (error) {
+      if (error?.code === 'TARGET_GONE' && /当前标签页已关闭/.test(error?.message ?? '')) {
+        return request(method, params)
+      }
+      throw error
+    }
+  }
+
   async function status() {
     if (!sessionId) return { open: false, profile }
     try {
@@ -276,7 +288,7 @@ function createRuntime() {
   }
 
   async function state() {
-    return request('state')
+    return requestRead('state')
   }
 
   async function observe(args = {}) {
@@ -284,7 +296,7 @@ function createRuntime() {
     for (const key of ['level', 'focus', 'task', 'limit', 'offset', 'depth', 'region', 'maxChars', 'ocr', 'lang', 'fresh', 'base', 'saveTo']) {
       if (args[key] !== undefined && args[key] !== null) params[key] = args[key]
     }
-    return request('observe', params)
+    return requestRead('observe', params)
   }
 
   async function act(args = {}) {
@@ -302,7 +314,7 @@ function createRuntime() {
     for (const key of ['mode', 'scope', 'fields', 'rows', 'limit', 'maxChars']) {
       if (args[key] !== undefined && args[key] !== null) params[key] = args[key]
     }
-    return request('extract', params)
+    return requestRead('extract', params)
   }
 
   async function screenshot(args = {}) {
@@ -314,7 +326,7 @@ function createRuntime() {
     for (const key of ['quality', 'fullPage', 'selector', 'clip', 'scale']) {
       if (args[key] !== undefined && args[key] !== null) params[key] = args[key]
     }
-    return request('screenshot', params)
+    return requestRead('screenshot', params)
   }
 
   async function record(args = {}) {
@@ -333,7 +345,7 @@ function createRuntime() {
     if (action === 'stop') {
       return request('record.stop', { path: args.path || mediaPath('recording', 'webm') })
     }
-    if (action === 'status') return request('record.status')
+    if (action === 'status') return requestRead('record.status')
     throw Object.assign(new Error(`未知 action: ${action}（start / stop / status）`), { code: 'INVALID_ARGUMENT' })
   }
 
@@ -373,8 +385,9 @@ function createRuntime() {
   }
 
   /**
-   * 浏览器扩展：list / install / remove。
+   * 浏览器扩展：list / install / remove / popup。
    * 安装时若会话还没开扩展支持，重开一次会话；之后安装不再重开。
+   * popup 打开扩展真正的工具栏弹窗（浏览器 UI），先开一个 popup 页标签作为调用上下文。
    */
   async function extensionAction(args = {}) {
     const action = args.action
@@ -385,7 +398,89 @@ function createRuntime() {
         extensions: items,
         ...(items.length === 0
           ? { hint: '当前没有加载任何扩展。用 ipsenav_extension {action:"install", spec:"<目录|.zip|.crx|32 位 Web Store ID>"} 装一个。' }
-          : {}),
+          : items.some((item) => item.pages?.popup || item.pages?.options)
+            ? { hint: '扩展页面可以用 ipsenav_act {op:"tab.open", url:"chrome-extension://<id>/<page>"} 打开成标签页；'
+              + '工具栏弹窗用 ipsenav_extension {action:"popup", id:"<id>"} 打开。' }
+            : {}),
+      }
+    }
+
+    if (action === 'popup') {
+      if (!sessionId) {
+        throw Object.assign(new Error('没有打开的浏览器会话：先 install 或 list 扩展'), { code: 'NO_SESSION' })
+      }
+      const wanted = typeof args.id === 'string' ? args.id.trim() : ''
+      const listed = await request('extensions.list')
+      const items = listed.extensions ?? []
+      const target = wanted
+        ? items.find((item) => item.id === wanted)
+        : items.length === 1
+          ? items[0]
+          : null
+      if (!target) {
+        throw Object.assign(
+          new Error(wanted
+            ? `没有找到扩展 ${wanted}（用 ipsenav_extension {action:"list"} 看已加载的扩展）`
+            : `会话里有 ${items.length} 个扩展：用 id 指定要打开哪个`),
+          { code: 'INVALID_ARGUMENT' },
+        )
+      }
+      const popup = target.pages?.popup
+      if (!popup) {
+        throw Object.assign(
+          new Error(`扩展 ${target.name ?? target.id} 没有声明 action.default_popup：没有工具栏弹窗可开（可以用 tab.open 打开它的 options 页）`),
+          { code: 'UNSUPPORTED' },
+        )
+      }
+      const url = `chrome-extension://${target.id}/${popup}`
+      const before = await request('act', { steps: [{ op: 'tab.list' }] })
+      const beforeTabs = before.steps?.[0]?.tabs ?? []
+      const known = new Set(beforeTabs.map((item) => item.targetId))
+      // 已经有同 URL 的标签就复用，避免每次 popup 都多开一个标签。
+      const existing = beforeTabs.find((item) => item.url === url) ?? null
+      let helperId = existing?.targetId ?? null
+      if (helperId) {
+        await request('act', { steps: [{ op: 'tab.switch', targetId: helperId }] })
+      } else {
+        const helper = await request('act', { steps: [{ op: 'tab.open', url }] })
+        helperId = helper.steps?.[0]?.tab?.targetId ?? null
+      }
+      const opened = await request('act', {
+        steps: [{
+          op: 'eval',
+          expression: "chrome.action.openPopup().then(() => 'opened', (error) => 'error: ' + error.message)",
+          awaitPromise: true,
+        }],
+      })
+      const value = opened.steps?.[0]?.value
+      if (typeof value === 'string' && value.startsWith('error: ')) {
+        throw Object.assign(
+          new Error(`chrome.action.openPopup() 失败：${value.slice(7)}（可以先用 tab.open 打开 ${url} 当标签页操作）`),
+          { code: 'UNSUPPORTED' },
+        )
+      }
+      let tab = null
+      const deadline = Date.now() + 1500
+      while (!tab && Date.now() < deadline) {
+        const listedTabs = await request('act', { steps: [{ op: 'tab.list' }] })
+        const tabs = listedTabs.steps?.[0]?.tabs ?? []
+        tab = tabs.find((item) => item.targetId !== helperId && !known.has(item.targetId)) ?? null
+        if (!tab) await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      if (!tab) {
+        throw Object.assign(
+          new Error('chrome.action.openPopup() 返回 opened，但没有找到弹窗目标（可能被立即关闭）；可以先用 tab.open 打开 popup 页当标签页操作'),
+          { code: 'POPUP_MISSING' },
+        )
+      }
+      await request('act', { steps: [{ op: 'tab.switch', targetId: tab.targetId }] })
+      return {
+        id: target.id,
+        name: target.name,
+        popup: url,
+        targetId: tab.targetId,
+        hint: '工具栏弹窗已打开并切换过去；接下来用 observe / act 操作弹窗里的界面。'
+          + '弹窗失去焦点会自动关闭（切回别的标签就没了），需要时再调用 popup。',
       }
     }
 
@@ -435,7 +530,7 @@ function createRuntime() {
       return { ...result, hint: '已卸载。页面需要重新加载才会移除 content script 的效果。' }
     }
 
-    throw Object.assign(new Error(`未知 action: ${action}（list / install / remove）`), { code: 'INVALID_ARGUMENT' })
+    throw Object.assign(new Error(`未知 action: ${action}（list / install / remove / popup）`), { code: 'INVALID_ARGUMENT' })
   }
 
   async function loginAction(args = {}) {
@@ -597,7 +692,12 @@ function createRuntime() {
           + '{op:"navigate",url:"https://example.com"}, {op:"click",ref:"e12"} or {op:"click",selector:"#submit"} '
           + 'or {op:"click",role:"button",name:"提交"} or {op:"click",text:"提交"}, '
           + '{op:"fill",selector:"#email",text:"a@b.c"}, {op:"key.text",text:"hello"}, '
-          + '{op:"waitFor",selector:"#result"} (or text/url/expression/networkIdle), {op:"delay",ms:200}. '
+          + '{op:"waitFor",selector:"#result"} (or text/url/expression/networkIdle), {op:"delay",ms:200}, '
+          + '{op:"eval",expression:"...",awaitPromise:true}, '
+          + '{op:"tab.list"}, {op:"tab.open",url:"..."}, {op:"tab.switch",targetId:"..."}, {op:"tab.close",targetId:"..."}, '
+          + '{op:"frame.list"}, {op:"frame.select",frameId:"..."}. '
+          + 'Extension pages open as tabs with tab.open: "chrome-extension://<id>/<page>" (page paths come from '
+          + 'ipsenav_extension list/install `pages`; the toolbar popup is opened by ipsenav_extension {action:"popup"}). '
           + 'Target fields belong on the step itself, not in a nested target object. '
           + 'Returns one result per step; a failing step reports its index, error code and a page checkpoint. '
           + 'Executed steps are never undone, and a lost session is never replayed.',
@@ -678,20 +778,24 @@ function createRuntime() {
       tool({
         name: 'ipsenav_extension',
         description:
-          'Install, list or remove Chrome extensions in the Ipsenav browser (works on the virtual browser; '
+          'Install, list, remove or open Chrome extensions in the Ipsenav browser (works on the virtual browser; '
           + 'the user\'s own Chrome is never touched). `install` takes an absolute unpacked directory, '
           + 'a .zip / .crx file, or a 32-character Chrome Web Store ID (http(s) URLs only with allowUntrusted). '
           + 'The first install may restart the browser session with extension support: cookies and the profile survive, '
           + 'but previously open pages must be navigated again; open pages also need a reload before content scripts run. '
-          + '`remove` takes the `id` from `list`. Extensions are arbitrary code: only install sources the user trusts.',
+          + '`list` / `install` report `pages` (popup, options, sidePanel): open one as a tab with '
+          + 'ipsenav_act {op:"tab.open", url:"chrome-extension://<id>/<page>"}. '
+          + '`popup` opens the extension\'s real toolbar popup and switches to it, so observe/act can click inside it '
+          + '(the popup closes when it loses focus). `remove` takes the `id` from `list`. '
+          + 'Extensions are arbitrary code: only install sources the user trusts.',
         parameters: {
           type: 'object',
           required: ['action'],
           properties: {
             action: {
               type: 'string',
-              enum: ['list', 'install', 'remove'],
-              description: 'List loaded extensions, install one, or remove one by id.',
+              enum: ['list', 'install', 'remove', 'popup'],
+              description: 'List/install/remove an extension, or open its toolbar popup.',
             },
             spec: {
               type: 'string',
@@ -699,7 +803,7 @@ function createRuntime() {
             },
             id: {
               type: 'string',
-              description: 'remove: extension id shown by action "list".',
+              description: 'remove/popup: extension id shown by action "list"; optional for popup when only one is loaded.',
             },
             allowUntrusted: {
               type: 'boolean',

@@ -313,6 +313,26 @@
 
 ---
 
+### D35 · 扩展 UI 的操作面：页面级全可驱动，浏览器级只到工具栏弹窗
+
+- **决策**：核心 0.20.0 允许 `chrome-extension://` 作为 `navigate` / `tab.open` 的目标——之前只允许 `http(s)`/`file`/`data`/`about`，扩展页被挡在 `INVALID_ARGUMENT`，模型根本无法打开扩展 UI。`extensions.install` / `list` 返回 `pages`（`popup` / `options` / `sidePanel`，从 manifest 读）。活动标签被外部关掉时（例如扩展工具栏弹窗失焦自动关闭）自动切到另一个还活着的标签并报 `TARGET_GONE`，不再让会话卡在失效 target 上。插件 0.7.0 给 `ipsenav_extension` 增加 `popup`：先在扩展页上下文里调用 `chrome.action.openPopup()`，再找到新弹窗 target 并切过去；`ipsenav_act` 描述补上 `tab.list/open/switch/close` 与 `eval` 步骤（这些步骤本来就支持，只是模型看不到）。
+- **实测矩阵（2026-12-02，Chrome 158.0.8127.37，isolated desktop；fixture 扩展含 content script、open shadow root、popup、options、service worker、contextMenus、commands）**：
+  - content script 注入的按钮：`observe` 看到、`click` 生效（目标盒 46.7×15），`waitFor` 564ms 通过；
+  - open shadow root 里的按钮：`observe` 看到 `Shadow button`、`click` 生效，`waitFor` 989ms 通过；
+  - 扩展页当标签页打开：`tab.open chrome-extension://<id>/popup.html` 成功，`chrome.runtime.id` 读得到，`observe` / `click` / `eval` 全通（扩展页 CSP 禁 inline script，fixture 用外部 `popup.js`；这不是工具限制）；
+  - **真正的工具栏弹窗**：从扩展页 `eval chrome.action.openPopup()` 返回 `opened`（42ms，无需用户手势），弹窗作为独立 page target 出现在 `tab.list`（viewport **244×114**）；`tab.switch` 过去后 `observe` 看到按钮、`click` 生效（`waitFor` 584–1066ms）、`screenshot` 抓到 **244×132 PNG / 2198B**；弹窗失焦（切走标签、或它自己 `window.close()`）即关，target 从 `tab.list` 消失；
+  - 键盘命令（`chrome.commands`）：`act` 的按键步骤不带 modifiers，且 CDP 注入的事件到不了浏览器级快捷键——触发不了（未实现）；
+  - 原生右键菜单（`contextMenus`）：浏览器 UI，CDP 页面域点不到菜单项（未实现）；
+  - side panel：未验证；`sidepanel.html` 可以当标签页打开，但 `chrome.sidePanel.open()` 需要用户手势。
+- **为什么不做浏览器外壳自动化**：同 R2；工具栏图标本身没有 CDP 点击接口，但扩展自带的 "打开弹窗" 语义（`chrome.action.openPopup`）覆盖同一个入口。
+- **兜底**：`popup` 找不到 target 或 `openPopup` 报错（更老的 Chrome 可能要求用户手势）时，回退 `tab.open chrome-extension://<id>/popup.html`；弹窗关闭后下一次 `observe` / `act` 报 `TARGET_GONE` 并自动切到另一个标签，需要时再调 `popup`。
+- **踩到的坑**：弹窗关闭的瞬间恢复出来的标签，AX 树可能返回空快照（`observe` 0 个节点、`outline` 只剩兜底文本）——原因是 `Page.bringToFront` 在弹窗窗口仍持有焦点时被无视。恢复流程里加 80ms 等待 + 二次 `Page.bringToFront` 后，弹窗自关 → 下一次 `observe` 直接拿到 4 个节点。
+- **边界**：同一时刻只有一个工具栏弹窗；每次 `openPopup` 新 target id，旧 id 失效；弹窗与页面操作串行（同一会话）；扩展页导航后 content script 仍需 reload；`pages` 只读 manifest 声明，扩展自己动态打开的页面不在其中。
+- **验证**：`test/extensions.test.js` 的运行时安装用例新增 `pages.popup` 断言、导航到 popup 页读 `chrome.runtime.id` 并点按钮；全量测试数见 [mvp.md](mvp.md)。
+- **状态**：已定（2026-12-02，核心 0.20.0 / 插件 0.7.0）。
+
+---
+
 ## 已否决
 
 ### R1 · AT-SPI / D-Bus 读浏览器 UI

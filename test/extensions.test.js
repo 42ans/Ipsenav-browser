@@ -167,10 +167,18 @@ test('运行时安装/卸载：extensionRuntime 下 loadUnpacked 生效', async 
     const installed = await session.installExtension(EXT_DIR);
     assert.match(installed.id, /^[a-p]{32}$/);
     assert.equal(installed.reloadRequired, true);
+    assert.equal(installed.pages?.popup, 'popup.html');
     await session.navigate(base);
     assert.equal(await session.eval('document.documentElement.dataset.ipsenavExt'), 'hello');
+    // 扩展页（popup/options）能当标签页打开，页面里有 chrome.* API。
+    await session.navigate(`chrome-extension://${installed.id}/popup.html`);
+    assert.equal(await session.eval('chrome.runtime.id'), installed.id);
+    assert.equal(await session.eval('document.body.dataset.popup'), 'ready');
+    await session.eval("document.getElementById('popup-btn').click()");
+    assert.equal(await session.eval('document.body.dataset.clicked'), '1');
     const list = await session.listExtensions();
     assert.ok(list.some((item) => item.id === installed.id && item.name === 'Ipsenav Hello'));
+    assert.equal(list.find((item) => item.id === installed.id)?.pages?.popup, 'popup.html');
     await session.uninstallExtension(installed.id);
     assert.equal((await session.listExtensions()).length, 0);
   } finally {

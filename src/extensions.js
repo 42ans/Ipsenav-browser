@@ -132,6 +132,21 @@ function webStoreUrl(id, chromeVersion) {
 }
 
 /**
+ * 扩展自己声明的 UI 页：popup / options / side panel。
+ * 扩展装进来之后，这些页可以用 `chrome-extension://<id>/<page>` 打开成标签页来操作。
+ */
+export function extensionPages(manifest) {
+  const pages = {};
+  const popup = manifest?.action?.default_popup;
+  if (typeof popup === 'string' && popup) pages.popup = popup;
+  const options = manifest?.options_ui?.page ?? manifest?.options_page;
+  if (typeof options === 'string' && options) pages.options = options;
+  const sidePanel = manifest?.side_panel?.default_path;
+  if (typeof sidePanel === 'string' && sidePanel) pages.sidePanel = sidePanel;
+  return pages;
+}
+
+/**
  * 把一种来源准备成可加载目录。
  * @param {string} spec 32 位扩展 ID / .crx 路径 / .zip 路径 / 目录 / http(s) URL
  * @param {{allowUntrusted?: boolean, chromeVersion?: string, cacheDir?: string, force?: boolean}} [options]

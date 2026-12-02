@@ -4,6 +4,8 @@
 >
 > 一句话：把 Ipsenav 包成 **DSH Host 插件**，用 6 个 `ipsenav_*` 工具通过 `ipsenav serve` 的 stdio JSON-RPC 驱动；第一版**不做** Client UI，登录用工具分三步完成（begin → 用户登录 → commit）。
 >
+> **2026-12-02 更新（插件 0.7.0）**：扩展 UI 可操作——核心 0.20.0 允许 `chrome-extension://` 作为 `navigate` / `tab.open` 目标、返回扩展 `pages`（popup/options/sidePanel），并在活动标签被外部关掉时自动切目标（不再卡会话）；插件新增 `ipsenav_extension {action:"popup"}`（打开真正的工具栏弹窗并切过去）；`ipsenav_act` 描述补上 `tab.list/open/switch/close` 与 `eval` 步骤。实测与边界见第 14 节。
+>
 > **2026-12-02 更新（插件 0.6.0）**：工具已到 **9 个**——新增 `ipsenav_extension`（`list`/`install`/`remove`，目录 / `.zip` / `.crx` / 32 位 Web Store ID），让模型能给**会话浏览器**装扩展；第一次装会重开一次会话以启用运行时扩展，之后不再重开，装过的扩展在会话重开时自动重装。实测见第 13 节。此前：**2026-12-02 更新（插件 0.5.0）**——新增 `ipsenav_screenshot`（视口/整页/元素/裁剪，落盘回路径）与 `ipsenav_record`（`start`/`stop`/`status`，录成带正确时长的 `.webm`）；录屏在同一个浏览器的**离屏窗口**里用 WebCodecs 编码，不新增可见标签、不抢焦点；实现与实测见 D33 和 [03-contract.md](03-contract.md) 的「截图与录屏（v0.19）」。登录链路（D32 的可见无痕窗口）未改动。
 
 ## 1. 当前状态（2026-12-01，已复验）
@@ -52,7 +54,7 @@
 | 决定 | 默认 | 理由 |
 |---|---|---|
 | 插件形态 | **Host-only bundle**（无 Client UI、无面板按钮） | 最小可用；UI 放第二版 |
-| 工具 | 9 个：`ipsenav_observe` / `ipsenav_act` / `ipsenav_extract` / `ipsenav_state` / `ipsenav_session` / `ipsenav_login` / `ipsenav_screenshot` / `ipsenav_record` / `ipsenav_extension`（0.6.0 起补扩展） | 覆盖"看 / 动 / 抽 / 状态 / 会话 / 登录 / 截图 / 录屏 / 扩展" |
+| 工具 | 9 个：`ipsenav_observe` / `ipsenav_act` / `ipsenav_extract` / `ipsenav_state` / `ipsenav_session` / `ipsenav_login` / `ipsenav_screenshot` / `ipsenav_record` / `ipsenav_extension`（0.6.0 起补扩展，0.7.0 起补扩展 UI） | 覆盖"看 / 动 / 抽 / 状态 / 会话 / 登录 / 截图 / 录屏 / 扩展 / 扩展 UI" |
 | 工具前缀 | `ipsenav_` | 避免和其他插件的 `browser_*` 撞名 |
 | 会话 | 插件进程内**一个** session，首次调用惰性 `session.open`；`ipsenav_session` 可 open/close/status | 简单；多 agent 并发留到下一版 |
 | profile | 默认 `work`；环境变量 `IPSENAV_DSH_PROFILE` 可覆盖；`ipsenav_session({action:"open", profile})` 可换 | 登录态要跨会话，一次性 profile 没意义 |
@@ -163,11 +165,11 @@ dsh/ipsenav-browser/
 | `ipsenav_observe` | `level?`（outline/compact/focus/cursor/semantic）、`focus?`、`task?`、`limit?`、`offset?`、`depth?` | `observe {sessionId, ...}` | 默认 outline；结果原样返回 |
 | `ipsenav_screenshot` | `path?`、`format?`（png/jpeg）、`quality?`、`fullPage?`、`selector?`、`clip?`、`scale?` | `screenshot {sessionId, saveTo, ...}` | 落盘后回路径 + 像素尺寸；默认路径 `<临时目录>/ipsenav-dsh/shot-*.png` |
 | `ipsenav_record` | `action`（start/stop/status）、`path?`、`fps?`、`quality?`、`bitrate?`、`maxMs?` | `record.start/stop/status` | `stop` 必须写文件；默认 `<临时目录>/ipsenav-dsh/recording-*.webm` |
-| `ipsenav_act` | `steps`（array, required, `items:{type:'json'}`）、`stopOnError?`、`seed?` | `act {sessionId, steps, stopOnError, seed}` | `timeoutMs: 180000`；不要自动重试 |
+| `ipsenav_act` | `steps`（array, required, `items:{type:'json'}`）、`stopOnError?`、`seed?` | `act {sessionId, steps, stopOnError, seed}` | `timeoutMs: 180000`；不要自动重试；步骤支持 `tab.list/open/switch/close`、`eval`、`frame.*`（0.7.0 起写进描述） |
 | `ipsenav_extract` | `mode`（fields/table/links/text）、`spec`（object/json）或平铺参数 | `extract {sessionId, ...}` | 确定性抽取 |
 | `ipsenav_state` | — | `state {sessionId}` | URL/标签/加载/错误 |
 | `ipsenav_session` | `action`（open/close/status）、`profile?` | `session.open/close/list` | open 可换 profile；status 返回当前 id/URL |
-| `ipsenav_extension` | `action`（list/install/remove）、`spec?`、`id?`、`allowUntrusted?` | `extensions.list/install/remove` | install 首次会重开会话（扩展支持）；扩展是任意代码，来源由调用方负责 |
+| `ipsenav_extension` | `action`（list/install/remove/popup）、`spec?`、`id?`、`allowUntrusted?` | `extensions.list/install/remove` + `act`（popup） | install 首次会重开会话（扩展支持）；`pages` 报 popup/options/sidePanel；`popup` 先开扩展页标签、调 `chrome.action.openPopup()`、再切到新弹窗 target；扩展是任意代码，来源由调用方负责 |
 | `ipsenav_login` | `action`（begin/commit/cancel）、`loginId?`、`replace?` | `login.begin/commit/cancel` | 描述必须写：**只在用户明确要求登录时调用**；会弹出一个可见浏览器窗口；提交后只复制 cookie |
 
 错误处理：RPC 错误 → `throw new Error('[CODE] message')`；工具结果里不要出现 cookie 值。
@@ -293,3 +295,15 @@ dsh/ipsenav-browser/
 | 限制 | 第一次安装会重开会话（页面丢失，profile/cookie 保留）；已打开页面需 reload 才有 content script；插件进程重启后清单不保留；Web Store ID 依赖网络（本机到 `clients2.google.com` 可能超时） |
 | 版本 | 插件 `0.6.0`、核心 `0.19.0`；全量测试仍 **183 项**（本次是插件侧能力，核心测试未变；插件行为用真实调用验证） |
 
+## 14. 实施记录（2026-12-02：扩展 UI，核心 0.20.0 / 插件 0.7.0）
+
+| 项 | 结果 |
+|---|---|
+| 问题 | 插件能装扩展，但扩展的价值在 UI；核心的 `navigate` 只允许 `http(s)`/`file`/`data`/`about`，`chrome-extension://` 直接报 `INVALID_ARGUMENT`——模型连扩展页都打不开 |
+| 核心改动 | `navigate` / `tab.open` 允许 `chrome-extension:`；`extensions.install` / `list` 返回 `pages`（manifest 的 `action.default_popup` / `options_ui.page` / `side_panel.default_path`）；活动标签被外部关掉时 `send` 识别 CDP 的 "Session with given id not found"，切到另一个存活标签并报 `TARGET_GONE`，不再把会话卡死 |
+| 插件改动 | `ipsenav_extension {action:"popup"}`：先用 `tab.open` 打开扩展页（已有同 URL 标签则复用），`eval chrome.action.openPopup()`，轮询 `tab.list` 找新弹窗 target，`tab.switch` 过去；只读工具（state/observe/extract/screenshot/record status）遇 `TARGET_GONE` 自动重试一次；`ipsenav_act` 描述补 `tab.*` / `eval` |
+| 实测矩阵（Chrome 158.0.8127.37，isolated desktop） | content script 按钮：observe 可见、click 生效（waitFor 564ms）；open shadow root 按钮：可见、可点（waitFor 989ms）；`popup.html` 当标签页：`chrome.runtime.id` 可读、observe/click 全通；真工具栏弹窗：`openPopup` 42ms 返回 `opened`、viewport **244×114**、click 生效（waitFor 584–1066ms）、screenshot 244×132 PNG / 2198B；弹窗失焦/`window.close()` 后 target 消失，自动切标签后 observe 正常（4 节点） |
+| 够不到的面 | `chrome.commands` 快捷键（act 的 key 步骤不带 modifiers；CDP 事件也到不了浏览器级快捷键）、原生右键菜单（`contextMenus`）、地址栏/书签栏等产品外壳；`sidepanel.html` 能当标签页开，但 `chrome.sidePanel.open()` 需要用户手势（未验证） |
+| 踩坑 | 弹窗关闭瞬间恢复出的标签 AX 树为空（observe 0 节点、outline 只剩兜底文本）：`Page.bringToFront` 在弹窗仍持有焦点时被无视；恢复流程加 80ms + 二次 `bringToFront` 后修复 |
+| 测试 | `test/extensions.test.js` 运行时安装用例新增 `pages.popup`、`chrome-extension://` 导航、`chrome.runtime.id`、弹窗页点击；fixture 加 `popup.html` / `popup.js`（扩展页 CSP 禁 inline script） |
+| 版本 | 核心 `0.20.0`、插件 `0.7.0`；全量测试见 [mvp.md](mvp.md) |
