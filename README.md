@@ -26,7 +26,7 @@
 >
 > v0.16 登录态导入：装一次扩展 `extensions/login-export`，点一下把**你日常 Chrome** 里已登录站点的 cookie 导出；`ipsenav login --profile <name>` 写进我们自己的 profile，之后 AI 不需要密码、也不需要接管你的窗口。直连/复制 profile 两条路已被 Chrome 封死（v20 App-Bound + 136+ 默认目录禁调试，实测 503 条 → 0 条可读），见 D27。
 >
-> v0.18 登录窗口内嵌：DSH 插件把登录页面（无痕、隔离桌面、不可见 OS 窗口）以帧 + 输入转发的形式嵌进 Web UI 面板，登录不再弹窗（D31）。CLI 的 `ipsenav login --profile <name> --browser` 仍打开真实可见窗口；两种入口都只复制 cookie、不读密码。
+> v0.18 登录窗口：DSH 插件的 `ipsenav_login` 打开一个**可见**的无痕 Chrome 窗口让用户登录，`commit` 只复制 cookie；CLI 的 `ipsenav login --profile <name> --browser` 走同一形态。内嵌到 Web UI 的方案试过又撤了（帧 + 输入转发；卡的根源与登录态归属见 D31 / D32），其余所有会话仍跑在隔离桌面，不弹窗。
 
 > v0.7 修正：默认不再跑 `--headless`，而是让 Chrome **真有窗口**、跑在 Windows 的一个非输入桌面（隔离桌面）上——内核按有头渲染，窗口从不参与你屏幕的合成。详见 [docs/mvp.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/mvp.md) 与 [docs/08-fingerprint.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/08-fingerprint.md)。
 

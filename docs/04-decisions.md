@@ -273,7 +273,18 @@
 - **边界**：帧是 ~5–8fps 的 JPEG 快照轮询，不是视频流；动画/滚动会疏；文本用 `insertText`，控制键用真实按键，**IME 组字不支持**（中文建议粘贴或先在地址栏导航）；HTTPS 部署的 DSH 页面会把 http 的 viewer 当混合内容拦截，这种情况下退回可见窗口。
 - **未采用**：把 viewer 页面挂到 DSH 的 `ctx.webServer` 路由（能省一个端口，但要多处理整站鉴权与 SPA fallback 的边界；本机回环 + token 已足够，且失败时不影响主应用）；纯 WebSocket 推帧（要多写握手与背压，5fps 的轮询已够登录）。
 - **验证**：`test/login-viewer.test.js`（鼠标/按键映射单测 + RPC 全链路：读帧 → 点输入框 → 转发文本 → 页面 title 反映输入 → 导航 → 非法 URL/空 events 拒绝 → 取消）；HTTP 端点见上面的实测记录；面板渲染需要用户刷新 DSH 页面后肉眼确认（Client 半边是 iframe，不进入模型会话）。
-- **状态**：已定（v0.18，2026-12-02）。
+- **状态**：已撤回（见 D32）。
+
+### D32 · 撤回内嵌登录视图：登录窗口回到可见 Chrome 窗口
+
+- **决策**：删掉 D31 的内嵌链路——`src/login-viewer.js`、插件 `viewer.js` / `client.js`、`login.view` / `login.input` / `login.navigate` 三个 RPC、`IPSENAV_VIEWER_PORT` / `IPSENAV_VIEWER_ORIGIN`、`login-browser.js` 的 `isolated` 模式、`test/login-viewer.test.js` 与面板起始页。`login.begin` 只返回 `surface: "window"`，登录窗口就是 v0.17 的**可见**无痕窗口；插件回到纯 Host 半边（0.4.0，无 Client UI）。
+- **理由一：目标值不上代价。** 实测取帧 `login.view` 单帧 mean 42.1ms（min 36.3 / max 50.1），其中约 38ms 是 `Page.captureScreenshot`，每帧 42,788 字符 base64；面板实际 5–8fps。换成 screencast 能把变化后首帧压到 14–22ms，但 IME 组字、坐标映射、焦点/剪贴板、背压、断开停泵、HTTPS 混合内容这些都要我们长期维护，换来的唯一收益是"登录不弹窗"。
+- **理由二：登录态归属是硬约束。** 在 WebUI 里"原生渲染 HTML"（iframe）意味着页面在**用户自己的浏览器**里跑，登录态就落在那儿；而插件的两侧都读不到它：Client 半边的 JS 只能读自己 origin 的 `document.cookie`（跨域与 `HttpOnly` 一律不行），Host 半边只能读浏览器磁盘上的 cookie 库，而 Chrome 的 App-Bound Encryption（v20）已实测挡住（本机 503 条 → 0 条可读），浏览器运行时还会锁定 profile。要"原生渲染 + 我们拿到 cookie"，只剩浏览器扩展（用户装一次）或本地改写代理。
+- **理由三：站点会拒绝被嵌入。** 实测一个真实站点直接回 `x-frame-options: DENY`，CSP 里 `frame-src 'self'`；这类站点在任何非改写代理下都无法进 iframe。而通用工具不能按站点写改写规则：改写代理要处理绝对 URL、CSP nonce、`Secure` cookie、重定向、XHR/WebSocket，还要把密码与会话全流量收进我们进程，比像素流更脆。
+- **为什么不装现成插件**（`dsh-sidebar-cdp-browser` / `@linxin666/dsh-client-ui-browser-view`）：它们确实做到了"侧栏里的浏览器"，但本质都是 CDP screencast 像素流（后者还是只读视图），解决不了上面第 2、3 条；引入 peer 依赖与新的本机端口，只为"登录不弹窗"，不划算。
+- **代价与边界**：登录时会出现一个窗口，占用户桌面；这是"用户明确要求登录"时才发生的动作，且窗口是无痕、关闭即删。其余所有会话仍在隔离桌面，不打扰用户。
+- **验证**：全量测试通过（原 `login-viewer` 2 项随之删除）；`login.begin` 返回 `surface:"window"`；可见窗口里登录 → `commit` 复制 cookie 的链路未改动（v0.17 已测）。
+- **状态**：已定（2026-12-02，插件 0.4.0）。
 
 ---
 

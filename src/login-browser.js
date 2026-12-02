@@ -34,14 +34,14 @@ export const LOGIN_WINDOW = { width: 1100, height: 780 };
 /**
  * 打开登录窗口。返回的 Session 关闭时临时 profile 会被整目录删除。
  *
- * `visible` 是给人看的真实窗口；`isolated` 让窗口落在不可见的隔离桌面上（DSH 内嵌视图用它，
- * 页面帧经 `login-viewer.js` 送进 DSH，见 D31）；`headless` 只给自动化测试。
+ * `visible` 是给人看的真实窗口（正常用法）；`headless` 只给自动化测试，用来验证取 cookie 的链路，
+ * 不承担任何界面。
  *
- * @param {{chromePath?: string, width?: number, height?: number, startUrl?: string, mode?: 'visible'|'isolated'|'headless'}} [options]
+ * @param {{chromePath?: string, width?: number, height?: number, startUrl?: string, mode?: 'visible'|'headless'}} [options]
  */
 export async function openLoginBrowser({ chromePath, width, height, startUrl, mode = 'visible' } = {}) {
-  if (mode !== 'visible' && mode !== 'isolated' && mode !== 'headless') {
-    throw new IpsenavError(Codes.INVALID_ARGUMENT, `登录窗口只支持 visible / isolated / headless（测试用），收到 ${mode}`);
+  if (mode !== 'visible' && mode !== 'headless') {
+    throw new IpsenavError(Codes.INVALID_ARGUMENT, `登录窗口只支持 visible / headless（测试用），收到 ${mode}`);
   }
   const session = await Session.open({
     mode,

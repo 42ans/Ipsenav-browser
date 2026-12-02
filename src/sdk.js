@@ -109,24 +109,6 @@ export class IpsenavClient {
     return this.call('login.cancel', { loginId });
   }
 
-  /**
-   * 远程视图（v0.18）：把登录窗口的一帧截图读出来给宿主显示（D31）。
-   * 返回 `{data(JPEG base64), w, h, dpr, title, url}`；宿主自己决定画在哪。
-   */
-  loginView(loginId) {
-    return this.call('login.view', { loginId });
-  }
-
-  /** 把宿主页面采集的输入事件转发给登录窗口（鼠标/键盘/文本）。 */
-  loginInput(loginId, events) {
-    return this.call('login.input', { loginId, events });
-  }
-
-  /** 登录窗口的地址栏。 */
-  loginNavigate(loginId, url) {
-    return this.call('login.navigate', { loginId, url });
-  }
-
   /** 显式恢复：浏览器崩溃后重建会话并回到中断前 URL（不重放动作）。 */
   recover(sessionId, options = {}) {
     return this.call('session.recover', { sessionId, ...options });

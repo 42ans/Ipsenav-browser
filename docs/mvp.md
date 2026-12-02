@@ -392,7 +392,7 @@ JSON-RPC 请求（一行一条，NDJSON）：
 | 复制 profile 的实测（v0.16，反证） | 源 `Network/Cookies` 327,680B / **503 条 v20**；复制到新目录后同一 `chrome.exe` 启动：`Storage.getCookies` **0 条**，库文件字节数不变；junction（`mklink /J`）与 CfT 二进制结果相同 |
 | 登录窗口（v0.17） | 内置可见临时浏览器里 2 条 `Set-Cookie` → 回车/`commit` 后 **2/2 verified**，新会话页面收到 `lb=1; lb2=2`；窗口关闭后 `profiles/temp/run-*` 目录消失；CLI 在非交互终端明确拒绝 |
 | session cookie（v0.17） | 没有过期时间的 cookie 导入时改成 30 天后过期（`sessionConverted` 计数）；不改的话 Chrome 正常退出就会丢掉，重开 profile 等于没登录 |
-| 自动化测试 | **177 项**（有 pinned 运行时全绿；删掉 pinned 缓存后 2 项扩展加载测试自动跳过——标准版 Chrome 137+ 禁 `--load-extension`）。跑法 `node --test --test-concurrency=4` 约 130s（默认并发在这台 22 核机器上会同时起十几个 Chrome，偶发 `DevToolsActivePort` 超时/崩溃观察超时；单文件与 4 并发均稳定）。v0.18 新增 2 项 login-viewer（帧/输入/导航全链路 + 映射单测）；v0.17 新增 4 项 login-browser；2026-12-01 新增 1 项有头参数（`--disable-infobars`）、1 项登录窗口无痕（OTR 上下文，D30）、修掉一个测试端口偶发（Windows 动态端口从 1024 起，`listen(0)` 会撞上 Chrome 受限端口 → `ERR_UNSAFE_PORT`，改用 `test-support/listen.js` 的 `listenSafe`，一次全量曾因此挂 12 项）。v0.16 新增 6 项 login-state；v0.15 新增 16 项；v0.14 新增 8 项 identity；含 9 项崩溃恢复；focus / observe-focus / ocr 共 26 项；v0.11 的 LLM 路径按要求未写 mock 测试，已用真实 API 跑 4 个任务） |
+| 自动化测试 | **176 项**（有 pinned 运行时全绿；删掉 pinned 缓存后 2 项扩展加载测试自动跳过——标准版 Chrome 137+ 禁 `--load-extension`）。跑法 `node --test --test-concurrency=4` 约 60–130s（默认并发在这台 22 核机器上会同时起十几个 Chrome，偶发 `DevToolsActivePort` 超时/崩溃观察超时；单文件与 4 并发均稳定）。0.4.0 撤回内嵌视图（删 2 项 login-viewer，D32）、新增 1 项调试端口参数；2026-12-02 修掉"CDP 连接失败: ws://127.0.0.1:1719"这种偶发——Chrome 自选端口撞上 Chromium 受限端口（1719 / 6679 实测各一次），而 Node 的 WebSocket 拒连它们；现在由 `pickDebugPort` 指定 ≥20000 的端口。v0.17 新增 4 项 login-browser；2026-12-01 新增 1 项有头参数（`--disable-infobars`）、1 项登录窗口无痕（OTR 上下文，D30）、修掉一个测试端口偶发（Windows 动态端口从 1024 起，`listen(0)` 会撞上 Chrome 受限端口 → `ERR_UNSAFE_PORT`，改用 `test-support/listen.js` 的 `listenSafe`，一次全量曾因此挂 12 项）。v0.16 新增 6 项 login-state；v0.15 新增 16 项；v0.14 新增 8 项 identity；含 9 项崩溃恢复；focus / observe-focus / ocr 共 26 项；v0.11 的 LLM 路径按要求未写 mock 测试，已用真实 API 跑 4 个任务） |
 | 能力自检 | **29/29 通过**，约 30s（新增 焦点观察 / OCR 文字定位 / 崩溃恢复） |
 | 依赖 | 0（只用 Node 内置 `fetch` / `WebSocket` / `node:test`） |
 
@@ -534,7 +534,7 @@ scripts/
 5. **扩展常驻**：命名 profile 已能保留扩展数据，但 Chrome 不会在不带 `--extension` 时加载 unpacked 扩展；让"装一次可复用"真正成立，需要扩展缓存 + 启动参数策略，并补 Web Store 可达环境的验证；
 6. **跨平台**：Linux 用 Xvfb、macOS 用无窗口合成，先做可行性 spike，不预设；
 7. **跨平台 pin**：在 linux64 / mac-arm64 上各装一次，把 sha256 写回 `runtime.json`（`pin-runtime.js` 已就绪）；
-8. **DSH 适配器**：**已落地两版**——v0.1.0 Host-only（6 个 `ipsenav_*` 工具，单会话、默认 profile `work`），v0.2.0 起加了 **DSH 内嵌登录面板**（`surface:"embedded"`：隔离桌面 + OTR 页面 + 本机 viewer 帧/输入转发，D31）。已实测 `state`/`observe`/`act`/`extract`/`session` 与 `login begin→commit→cancel`，真实站点（www.42ans.com）登录态转移通过（2 条 cookie，新会话即登录态）；登录窗口的 CfT 测试版横幅已关（D29）。仍缺：多会话、面板以外的 UI（会话面板 / 插件详情页）；细节见 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md) 第 11 节；
+8. **DSH 适配器**：**已落地**——0.1.0 Host-only（6 个 `ipsenav_*` 工具，单会话、默认 profile `work`）；0.2.0 曾加内嵌登录面板，0.4.0 按 D32 撤回，`login.begin` 回到 `surface:"window"`（可见无痕窗口）。已实测 `state`/`observe`/`act`/`extract`/`session` 与 `login begin→commit→cancel`，真实站点登录态转移通过（2 条 cookie，新会话即登录态）；登录窗口的 CfT 测试版横幅已关（D29）。仍缺：多会话、Client UI（会话面板 / 插件详情页 / 登录按钮）；细节见 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md) 第 11 节；
 9. **观察者接口（可选，宿主侧）**：用 outline/compact/focus/cursor/ocr 驱动一个外部摘要/选焦模型；核心保持零模型、零依赖；
 10. **LLM observe 真实 API 验证扩面**：v0.11 已跑 8 个任务；下一步扩大页面类型与问题类型，重点看证据截断时的召回质量；
 11. **登录态补全**：内置窗口（v0.17）已覆盖"不想装扩展"的场景；仍缺 localStorage/IndexedDB 复制、扩展上架 Web Store、以及导入后"哪些站点已登录"的只读探测。

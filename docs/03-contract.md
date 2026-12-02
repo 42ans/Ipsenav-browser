@@ -237,9 +237,6 @@ RPC：`eval`、`script.add`、`script.remove`、`script.list`。CLI：`ipsenav e
 | RPC | `login.begin {profile, chromePath?, url?}` | 打开内置窗口（无痕上下文，见 D30），返回 `{loginId, profile, startedAt, mode, incognito, browser}`；`url` 可指定起始页（默认本地提示页） |
 | RPC | `login.commit {loginId, replace?}` | 读窗口 cookie 并写入 profile；成功即关窗；无 cookie 时报 `INVALID_ARGUMENT` 且**窗口保留**，可重试 |
 | RPC | `login.cancel {loginId}` | 关窗、丢弃；不写 profile |
-| RPC | `login.view {loginId}` | 读登录窗口的一帧：`{data(JPEG base64), w, h, dpr, title, url}`（v0.18，DSH 内嵌面板用，D31） |
-| RPC | `login.input {loginId, events}` | 转发输入：`{type:"mouse", event:"move|down|up|wheel", x, y, button?, clickCount?, deltaX?, deltaY?}` / `{type:"key", event:"down|up", key}`（Enter/Tab/退格/方向/ESC 等控制键）/ `{type:"text", text}`（走 `Input.insertText`）；先整体校验再执行 |
-| RPC | `login.navigate {loginId, url}` | 登录窗口地址栏；只允许 http(s) |
 | 导出格式 | `{format:"ipsenav-login-export", version:1, browser, exportedAt, cookies:[...]}` | 裸数组也接受；单文件 ≤ **8MB**、≤ **8000** 条 |
 
 语义：
@@ -248,7 +245,7 @@ RPC：`eval`、`script.add`、`script.remove`、`script.list`。CLI：`ipsenav e
 - 返回 `{imported, accepted, verified, domains, batches, sessionConverted, replaced, durationMs}`；`verified` 是导入后从浏览器读回并匹配上的条数（Chrome 按策略拒收会小于 `imported`）。内置窗口的 `login.commit` 另带 `dropped` / `duplicates` / `truncated` / `topDomains`。
 - 兼容 Cookie-Editor 之类扩展的**裸 JSON 数组**（字段相同：`domain/expirationDate/hostOnly/httpOnly/name/path/sameSite/secure/session/value`）；但更推荐本仓库的扩展：它只声明 `cookies` + `downloads` 与 `<all_urls>`，不联网。
 - 导入会短暂占用同名 profile；它正被其它会话打开时报 `PROFILE_BUSY`。CLI 的内置窗口会在此时提示"关掉后按回车重试"，不丢掉刚捕获的 cookie。
-- 内置窗口只会在**用户显式要求**时出现（`--browser` / `login.begin`），默认会话仍是隔离桌面，不弹窗；登录窗口的页面跑在 CDP 的无痕（OTR）上下文里，cookie/缓存/历史只在内存，关闭时销毁上下文并整目录删除一次性 profile（D30）。DSH 插件默认把登录窗口嵌进 Web UI：隔离桌面 + `login.view`/`login.input` 帧转发（D31），起不来才退回可见窗口。
+- 内置窗口只会在**用户显式要求**时出现（`--browser` / `login.begin`），默认会话仍是隔离桌面，不弹窗；登录窗口的页面跑在 CDP 的无痕（OTR）上下文里，cookie/缓存/历史只在内存，关闭时销毁上下文并整目录删除一次性 profile（D30）。登录窗口就是**可见窗口**：不内嵌、不转发输入（内嵌方案已撤回，见 D32）。
 - 边界：只导 cookie，不导密码、localStorage、IndexedDB；导出 JSON/剪贴板是明文凭证，导入后要清理。内置窗口不读取任何键盘输入内容，只读 cookie。
 
 ## 会话恢复（v0.13）

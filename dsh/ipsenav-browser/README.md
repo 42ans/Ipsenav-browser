@@ -14,19 +14,19 @@
 | `ipsenav_act` | 一次调用执行一串动作原语（navigate / click / fill / key.text / waitFor …） |
 | `ipsenav_extract` | 确定性抽取：表单字段、表格、链接、正文（不调用模型） |
 | `ipsenav_session` | 查看 / 打开 / 关闭浏览器会话（可换 profile） |
-| `ipsenav_login` | 三步登录：`begin` 把无痕登录窗口嵌进 DSH 面板（起不来时退回可见窗口）→ 用户在面板里登录 → `commit` 只复制 cookie 并关窗 |
+| `ipsenav_login` | 三步登录：`begin` 打开一个**可见**的无痕登录窗口 → 用户在里面登录 → `commit` 只复制 cookie 并关窗 |
 
 ## 登录（不碰密码）
 
-1. 你明确要求登录后，智能体调用 `ipsenav_login {action:"begin"}`。默认会把登录窗口**嵌进 DSH 页面**：页面跑在不可见隔离桌面上的无痕 Chrome 里，帧经本机 viewer 送进面板，你的鼠标键盘再转发回去。
-2. 你在面板里自己登录需要的网站，登录完成后回复智能体（也可以直接点面板里的「完成登录」）。
-3. 智能体调用 `commit`：只读取该窗口的 cookie，写进持久 profile，然后关窗、销毁无痕上下文并删除临时目录。
+1. 你明确要求登录后，智能体调用 `ipsenav_login {action:"begin"}`：Ipsenav 启动一个**可见的 Chrome 窗口**（无痕、临时 profile，关闭即删）。
+2. 你在那个窗口里正常登录（页面是你自己的浏览器渲染、真实输入法，不需要任何转发）。
+3. 登录完成后回复智能体，它调用 `commit`：只读取该窗口的 cookie，写进持久 profile，然后关窗、销毁无痕上下文并删除临时目录。
 
 - 不读取、不保存用户名和密码；不复制 localStorage / IndexedDB；不碰你日常使用的 Chrome。
 - 没有捕获到 cookie 时 `commit` 会报错并**保留登录**，可以登录完再提交。
 - `cancel` 直接关窗，不写 profile。
 - session cookie 导入时会改成 30 天后过期（否则关掉浏览器就丢）。
-- 内嵌面板要把密码按键经本机进程转发（不落盘、不打印）；不想这样就用 CLI 的 `login --browser` 走真实窗口。
+- 登录窗口只在**用户明确要求**时出现；其余所有会话（`state` / `observe` / `act` / `extract`）都跑在隔离桌面，不会在你桌面上弹任何东西。
 
 ## 默认值与配置
 
@@ -34,17 +34,14 @@
 |---|---|---|
 | Ipsenav 仓库 | `<repo>` | `IPSENAV_DSH_REPO` |
 | profile | `work` | `IPSENAV_DSH_PROFILE` |
-| 内嵌视图端口 | `18321` | `IPSENAV_VIEWER_PORT` |
-| 允许调用视图的 DSH origin | `http://127.0.0.1:2026` | `IPSENAV_VIEWER_ORIGIN` |
 
-普通会话和登录窗口都使用 Ipsenav 的隔离桌面（不可见、不打扰你）；只有内嵌视图起不来时才退回真实窗口。
+普通会话走 Ipsenav 的隔离桌面（不可见、不打扰你）；登录窗口是唯一会占用你桌面的形态，且由用户的登录请求触发。
 
 ## 已知限制
 
-- 内嵌面板是 ~5–8fps 的 JPEG 帧轮询，不是视频流；动画会疏，中文 IME 组字不支持（请粘贴）。
-- 改完 `client.js` 或 `viewer.js` 后要刷新 DSH 页面才会加载新的 Client 代码。
 - 同一时刻只维护**一个**浏览器会话；`ipsenav_session {action:"open", profile}` 可换 profile。
 - 同一 profile 同时只能被一个进程占用；被占用时工具返回 `PROFILE_BUSY`，需要先关掉另一个会话。
 - Ipsenav 的 RPC 逐条串行处理：`ipsenav_act` 执行期间，其它 Ipsenav 工具会排队。
 - `SESSION_LOST`（浏览器崩溃/被杀）不会自动重放动作；先 `ipsenav_session {action:"status"}` 确认，再决定是否重发。
 - 依赖本机 Ipsenav 仓库与其固定版本 Chrome；仓库不在默认路径时用 `IPSENAV_DSH_REPO` 指定。
+- 登录窗口借用你的桌面：它出现时别把它当成日常浏览器——它是无痕的，关掉就什么都不留。

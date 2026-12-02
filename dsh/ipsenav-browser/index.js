@@ -8,8 +8,7 @@
  * 设计约束（第一版）：
  * - 一个插件进程一个浏览器会话，首次调用时惰性 open，之后复用；
  * - 普通会话走 Ipsenav 默认的隔离桌面（不可见）；
- * - 登录窗口默认也走隔离桌面：页面通过本机 HTTP 帧 + 输入转发嵌进 DSH Web UI（viewer.js，D31），
- *   只有 viewer 起不来时才退回可见窗口；
+ * - 登录窗口是一个**可见**的 Chrome 窗口：用户在里面正常登录，我们只读 cookie（D32）；
  * - act 不自动重试：重放可能重复提交。
  *
  * 说明：本包以「链接的工作区目录」安装，裸导入 `@deepseek-ai/dsh-tools` 解析不到，
@@ -20,7 +19,6 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
-import { createViewer } from './viewer.js'
 
 export const name = 'ipsenav-browser'
 export const inject = ['tools']
@@ -166,16 +164,6 @@ function createRuntime() {
   /** 未提交的登录窗口：{ loginId, profile }。 */
   let login = null
 
-  /** DSH 内嵌登录视图（D31）：本机 HTTP 把帧送进 DSH 页面，输入再转发回来。 */
-  const viewer = createViewer({
-    rpc,
-    port: Number(process.env.IPSENAV_VIEWER_PORT || 18321),
-    allowOrigin: process.env.IPSENAV_VIEWER_ORIGIN || 'http://127.0.0.1:2026',
-    onClosed: () => {
-      login = null
-    },
-  })
-
   async function openSession() {
     const result = await rpc.call('session.open', { profile })
     sessionId = result.sessionId
@@ -203,7 +191,6 @@ function createRuntime() {
     if (error?.code === 'CLI_EXITED' || /未知会话/.test(error?.message ?? '')) {
       sessionId = null
       login = null
-      viewer.close()
       return true
     }
     return false
@@ -291,35 +278,16 @@ function createRuntime() {
         throw Object.assign(new Error('已经有一个未结束的登录窗口：先 commit 或 cancel'), { code: 'LOGIN_OPEN' })
       }
       const target = args.profile || profile
-      const params = { profile: target }
+      const params = { profile: target, mode: 'visible' }
       if (args.url) params.url = args.url
 
-      // 优先嵌进 DSH 页面（D31）：viewer 起得来就让窗口待在隔离桌面，用户只看 DSH 里的帧。
-      let embedded = false
-      try {
-        await viewer.start()
-        embedded = viewer.enabled
-      } catch {
-        embedded = false
-      }
-      let result
-      try {
-        result = await rpc.call('login.begin', { ...params, mode: embedded ? 'isolated' : 'visible' })
-      } catch (error) {
-        if (!embedded) throw error
-        // 隔离桌面不可用（少数环境）：退回可见窗口，至少还能登录。
-        result = await rpc.call('login.begin', { ...params, mode: 'visible' })
-        embedded = false
-      }
+      const result = await rpc.call('login.begin', params)
       login = { loginId: result.loginId, profile: result.profile ?? target }
-      const viewerUrl = embedded ? viewer.open({ loginId: login.loginId, profile: login.profile }) : null
       return {
         ...result,
-        surface: viewerUrl ? 'embedded' : 'window',
-        viewerUrl,
-        hint: viewerUrl
-          ? '登录窗口已嵌进 DSH 面板（无痕，OS 窗口不可见）。让用户在面板里登录，完成后调用 commit；面板里的“完成登录”按钮会直接导入。'
-          : '请用户在打开的窗口里完成登录并回复；然后调用 ipsenav_login {action:"commit"} 复制登录态并关窗。',
+        surface: 'window',
+        hint: '登录窗口已经打开（无痕、关闭即删）。请用户在那个窗口里完成登录并回复；'
+          + '然后调用 ipsenav_login {action:"commit"} 复制登录态并关窗。',
       }
     }
 
@@ -333,19 +301,14 @@ function createRuntime() {
       try {
         const result = await rpc.call('login.commit', { loginId, replace: args.replace === true })
         login = null
-        viewer.close()
         return result
       } catch (error) {
-        if (error?.code === 'SESSION_LOST' || /未知登录会话/.test(error?.message ?? '')) {
-          login = null
-          viewer.close()
-        }
+        if (error?.code === 'SESSION_LOST' || /未知登录会话/.test(error?.message ?? '')) login = null
         throw error
       }
     }
     if (action === 'cancel') {
       login = null
-      viewer.close()
       if (!loginId) return { cancelled: false }
       return rpc.call('login.cancel', { loginId })
     }
@@ -490,10 +453,9 @@ function createRuntime() {
         description:
           'Copy the user\'s real login state into the persistent profile without handling passwords. '
           + 'Only call this after the user explicitly asks to log in to a site. '
-          + '`begin` opens the login window inside the DSH UI: an incognito Chrome page on an invisible desktop, streamed into an embedded panel '
-          + '(it never touches the user\'s own browser). It returns loginId, plus surface "embedded" and viewerUrl when the panel is available '
-          + '(surface "window" means a visible OS window is used instead). '
-          + 'Ask the user to log in in that panel and to reply when done, then call `commit`, which copies cookies only and closes it. '
+          + '`begin` opens a visible incognito Chrome window (a throwaway profile deleted on close; it never touches the user\'s own browser). '
+          + 'It returns loginId and surface "window". '
+          + 'Ask the user to log in in that window and to reply when done, then call `commit`, which copies cookies only and closes it. '
           + '`commit` with no cookies fails and keeps the login open for retry; `cancel` closes it without saving.',
         parameters: {
           type: 'object',
@@ -519,7 +481,6 @@ function createRuntime() {
   return {
     tools: toolList,
     dispose: async () => {
-      await viewer.stop().catch(() => {})
       rpc.stop()
     },
   }

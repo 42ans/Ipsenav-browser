@@ -236,14 +236,14 @@ dsh/ipsenav-browser/
 | `ipsenav_extract` | `text` 拿到 `已提交：dsh@example.com`（提交确实生效） |
 | `ipsenav_login` | `begin` → visible 窗口（pinned 157.0.8103.38）；无 cookie 时 `commit` 报 `[INVALID_ARGUMENT]` 且窗口保留；`cancel` → `{cancelled:true}`，窗口与临时 profile 都清掉 |
 | 登录窗口无痕（2026-12-01） | 页面跑在 CDP 的 OTR 上下文（D30）：`begin` 返回 `incognito:true`；`Storage.getCookies({browserContextId})` 读到 cookie 后仍能导入；关闭销毁上下文并删临时目录。实测 `--incognito` 开关对 `Target.createTarget` 新建的 target 无效（关闭后 cookie 库里仍有 1 行），故改用 CDP 上下文（0 行） |
-| 登录窗口内嵌（2026-12-02） | `begin` 返回 `surface:"embedded"` + `viewerUrl`：隔离桌面 + OTR 页面，帧与输入经插件本机 HTTP（18321）转发；`/view` 8237B、`/frame` JPEG 42788B（1100×780）、`/input {applied:1}`、无 token 403、cancel 后 `/active {active:false}`。Client 半边是 `shell.overlay` 里的 iframe 面板（D31） |
+| 内嵌视图撤回（2026-12-02） | D31 的帧 + 输入转发（隔离桌面 + viewer 18321 + `shell.overlay` 面板）已整条删除（D32）：`login.begin` 只回 `surface:"window"`，插件回到纯 Host 半边 0.4.0。理由：登录态归属、站点拒绝被嵌入（实测 `x-frame-options: DENY`）、帧链路维护面（`login.view` 单帧 42.1ms、5–8fps、IME/坐标自背）；CLI 可见窗口与扩展导出仍是两条等价入口 |
 | 真实站点登录态（2026-12-01） | www.42ans.com：用户在窗口里登录 → `commit` 导入 2 条 cookie（`verified 2`、`sessionConverted 1`）→ 新会话打开该站即为登录态（右上角用户菜单显示账号） |
 | 卸载清理 | `remove_bundle` 后插件 dispose 触发 `shutdown`：我们自己的 chrome 进程 0、`serve` 子进程 0 |
 | 图标 | 临时页里 36/64/128px、浅色与深色背景截图确认能解码、无裁切；**Plugin Manager 行内渲染未验证**（GUI 需要 `dsh web` 打印的带 token 的 URL，普通 `http://127.0.0.1:2026` 只回 "authentication required"） |
 
 ### 未验证 / 已知限制
 
-- Client UI（面板、登录按钮）：v0.2 起有一个**登录面板**（`shell.overlay` + iframe，轮询本机 viewer 的 `/active`）；面板之外的插件详情页/会话面板仍没有。
+- Client UI：目前**没有**（0.4.0 起回到纯 Host 半边；内嵌登录面板已撤回，D32）。插件详情页/会话面板、登录按钮都还没做。
 - **测试版横幅**：登录窗口原来带 CfT 的"仅适用于自动测试"横幅；已在 `HEADED_FLAGS` 加 `--disable-infobars` 修掉（D29，157 实测有效）。改完核心后必须让 `serve` 子进程重启（卸载重装插件），旧进程会用旧模块。
 - `ipsenav_act` 的步骤是**扁平**的（`{op:"click", selector:"#submit"}`），不是 `{target:{...}}`；描述里已写明。第一次按 `target` 写会误把 `text` 当定位文本（实测报 `TARGET_NOT_FOUND`）。
 - Ipsenav RPC 逐条串行：`act` 跑着时其它 Ipsenav 工具排队。

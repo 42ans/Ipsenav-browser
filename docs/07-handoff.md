@@ -66,7 +66,7 @@ README.md
 >
 > **2026-12-01：插件第一版已落地并装上**（`dsh/ipsenav-browser/`，Host-only，6 个工具）。实测：`state` / `observe` / `act` / `extract` / `session` / `login begin→commit→cancel`；真实站点登录态转移已跑通（www.42ans.com：导入 2 条 cookie，新会话即为登录态）；CfT 测试版横幅已用 `--disable-infobars` 关掉（D29）；登录页跑在无痕 OTR 上下文（D30；`--incognito` 开关对新建 target 无效）。**弹可见窗口必须先得到用户明确同意**——验证时未经提醒弹过一次，用户明确要求不要再打扰。
 >
-> **2026-12-02：登录窗口已嵌进 DSH Web UI**（v0.18，D31）。插件 Host 半边在 127.0.0.1:18321 起 viewer，`login.view`/`login.input`/`login.navigate` 负责帧与输入；Client 半边（`client.js`）在 `shell.overlay` 里轮询 `/active` 并浮 iframe 面板。登录窗口因此跑在**隔离桌面**（不可见 OS 窗口），不再弹窗；`surface:"window"` 只在 viewer 起不来时出现。密码按键会经过 Host 进程（不落盘、不打印），文档已写明信任边界。刷新 DSH 页面后才会加载新的 Client 代码。**测试现状（2026-12-02，存档）**：无 pinned 运行时下 175 过 + 2 跳过（扩展加载需要 pinned CfT，标准 Chrome 137+ 禁 `--load-extension`）；`login-viewer` 在满并发下曾被慢启动拖挂，已把输入重试窗口放宽到 8s，**全量重跑待做**；面板渲染待用户刷新后肉眼确认。
+> **2026-12-02：内嵌登录视图已撤回**（D32，插件 0.4.0）。D31 的帧 + 输入转发链路（`src/login-viewer.js`、插件 `viewer.js`/`client.js`、`login.view`/`login.input`/`login.navigate`、`IPSENAV_VIEWER_*`、`test/login-viewer.test.js`）全部删除；`login.begin` 只回 `surface:"window"`，登录就是 v0.17 的**可见**无痕窗口。撤回理由见 D32：**登录态归属**（WebUI 里 iframe 原生渲染 = 登录态在用户浏览器，插件两侧都读不到；磁盘 cookie 库被 App-Bound 挡住）、**站点拒绝被嵌入**（实测 `x-frame-options: DENY`；通用工具不能按站点写改写代理）、以及帧链路的维护面（`login.view` 单帧 42.1ms、5–8fps、IME 与坐标全要自己背）。插件回到纯 Host 半边。
 
 **v0.17 之后，优先级仍是"验收"而不是"再加原语"：** 拟人、抽取、凭据、登录态（两种入口）已落地，但 01-goal 的验收基准（恐龙 30 秒 + 与人类不可区分）一次都没跑过。登录态只是让"真实站点验收"这条路更容易走（不用每次手登），不改变验收次序。下一步：
 
