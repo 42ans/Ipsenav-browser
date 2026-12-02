@@ -68,6 +68,11 @@ test('可执行文件路径按 profile 目录拼接，不含用户目录', () =>
   assert.ok(args.includes('--user-data-dir=C:\\tmp\\run-x'));
 });
 
+test('调试端口可以由调用方指定（避开 Chrome 受限端口，见 pickDebugPort）', () => {
+  assert.ok(buildArgs({ mode: 'headless' }).includes('--remote-debugging-port=0'));
+  assert.ok(buildArgs({ mode: 'headless', debugPort: 23456 }).includes('--remote-debugging-port=23456'));
+});
+
 test('启动模式解析：显式 mode > headless 兼容参数 > 平台默认', () => {
   assert.deepEqual(LAUNCH_MODES, ['isolated', 'headless', 'visible']);
   assert.equal(resolveLaunchMode({ mode: 'visible', headless: true }), 'visible');

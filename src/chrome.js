@@ -14,6 +14,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
 import { PROFILES_DIR, TEMP_PROFILES_DIR } from './paths.js';
 import { acquireProfileLock, clearStaleChromeArtifacts, normalizeProfileName, resolveProfileDir } from './profile.js';
@@ -147,7 +148,7 @@ export function resolveLaunchMode({ mode, headless } = {}) {
 
 /**
  * 拼启动参数（单独导出便于测试，不启动浏览器）。
- * @param {{mode?: string, width?: number, height?: number, profileDir?: string, extensions?: string[], extensionRuntime?: boolean}} [options]
+ * @param {{mode?: string, width?: number, height?: number, profileDir?: string, extensions?: string[], extensionRuntime?: boolean, debugPort?: number}} [options]
  */
 export function buildArgs({
   mode = 'headless',
@@ -156,9 +157,10 @@ export function buildArgs({
   profileDir,
   extensions = [],
   extensionRuntime = false,
+  debugPort = 0,
 } = {}) {
   const args = [
-    '--remote-debugging-port=0',
+    `--remote-debugging-port=${debugPort}`,
     ...(profileDir ? [`--user-data-dir=${profileDir}`] : []),
     '--no-first-run',
     '--no-default-browser-check',
@@ -190,6 +192,32 @@ export function buildArgs({
   if (process.platform === 'linux') args.push('--password-store=basic');
   args.push('about:blank');
   return args;
+}
+
+/**
+ * 挑一个给 CDP 用的端口。
+ *
+ * 为什么不再用 `--remote-debugging-port=0`：让 Chrome 自己挑端口，偶尔会落在 Chromium 的
+ * 受限端口上（实测撞过 1719 与 6679），而 Node 的 WebSocket（undici）拒绝连接这些端口，
+ * 表现成"CDP 连接失败: ws://127.0.0.1:1719/..."。系统的临时端口段默认在 32768 以上，
+ * 所以这里让内核发一个端口并要求 ≥ 20000（Chromium 的受限端口全部在 20000 以下），
+ * 命中不了就退回 0，由 Chrome 自己挑。
+ *
+ * @returns {Promise<number>} 端口，或 0 表示交给 Chrome
+ */
+async function pickDebugPort() {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const port = await new Promise((resolve) => {
+      const server = net.createServer();
+      server.once('error', () => resolve(0));
+      server.listen(0, '127.0.0.1', () => {
+        const chosen = server.address().port;
+        server.close(() => resolve(chosen));
+      });
+    });
+    if (port >= 20000 && port <= 65535) return port;
+  }
+  return 0;
 }
 
 /**
@@ -265,7 +293,7 @@ export async function launchChrome({
     await sweepStaleProfiles();
     profileDir = await mkdtemp(path.join(TEMP_PROFILES_DIR, 'run-'));
   }
-  const args = buildArgs({ mode: finalMode, width, height, profileDir, extensions, extensionRuntime });
+  const args = buildArgs({ mode: finalMode, width, height, profileDir, extensions, extensionRuntime, debugPort: await pickDebugPort() });
 
   let proc = null;
   let host = null;
