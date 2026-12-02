@@ -11,6 +11,7 @@ import { listProfiles, normalizeProfileName, removeProfile } from './profile.js'
 import { listSecrets, removeSecret, setSecret } from './vault.js';
 import { importLoginState, parseLoginExport } from './login-state.js';
 import { captureLoginCookies, openLoginBrowser } from './login-browser.js';
+import { captureLoginView, dispatchInput, navigateLoginView } from './login-viewer.js';
 
 const PROTOCOL_VERSION = 1;
 const MAX_SESSIONS = 4;
@@ -204,6 +205,30 @@ export async function serve({ input = process.stdin, output = process.stdout } =
       await entry.session.close().catch(() => {});
       logins.delete(params.loginId);
       return { cancelled: true };
+    },
+
+    /**
+     * 远程视图（v0.18）：把登录窗口渲染成一帧截图，供 DSH 页面显示（D31）。
+     * 只回帧与页面元信息，不回任何 cookie；帧里是否出现用户输入的密码由用户自己决定。
+     */
+    'login.view': async (params = {}) => {
+      const entry = logins.get(params.loginId);
+      if (!entry) throw new IpsenavError(Codes.INVALID_ARGUMENT, `未知登录会话: ${params.loginId}`);
+      return captureLoginView(entry.session);
+    },
+
+    /** 把 DSH 页面里采集到的鼠标/键盘转发给登录窗口（先整体校验，再执行）。 */
+    'login.input': async (params = {}) => {
+      const entry = logins.get(params.loginId);
+      if (!entry) throw new IpsenavError(Codes.INVALID_ARGUMENT, `未知登录会话: ${params.loginId}`);
+      return dispatchInput(entry.session, params.events);
+    },
+
+    /** 登录窗口的地址栏。 */
+    'login.navigate': async (params = {}) => {
+      const entry = logins.get(params.loginId);
+      if (!entry) throw new IpsenavError(Codes.INVALID_ARGUMENT, `未知登录会话: ${params.loginId}`);
+      return navigateLoginView(entry.session, params.url);
     },
 
     /** 凭据库：只回名字与时间；明文只从 fill(secret) 的执行路径走。 */

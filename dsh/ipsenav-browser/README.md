@@ -14,18 +14,19 @@
 | `ipsenav_act` | 一次调用执行一串动作原语（navigate / click / fill / key.text / waitFor …） |
 | `ipsenav_extract` | 确定性抽取：表单字段、表格、链接、正文（不调用模型） |
 | `ipsenav_session` | 查看 / 打开 / 关闭浏览器会话（可换 profile） |
-| `ipsenav_login` | 三步登录：`begin` 开可见窗口 → 用户在窗口里登录 → `commit` 只复制 cookie 并关窗 |
+| `ipsenav_login` | 三步登录：`begin` 把无痕登录窗口嵌进 DSH 面板（起不来时退回可见窗口）→ 用户在面板里登录 → `commit` 只复制 cookie 并关窗 |
 
 ## 登录（不碰密码）
 
-1. 你明确要求登录后，智能体调用 `ipsenav_login {action:"begin"}`，弹出一个**可见的无痕 Chrome 窗口**（cookie、缓存、历史只进内存）。
-2. 你在窗口里自己登录需要的网站，登录完成后回复智能体。
+1. 你明确要求登录后，智能体调用 `ipsenav_login {action:"begin"}`。默认会把登录窗口**嵌进 DSH 页面**：页面跑在不可见隔离桌面上的无痕 Chrome 里，帧经本机 viewer 送进面板，你的鼠标键盘再转发回去。
+2. 你在面板里自己登录需要的网站，登录完成后回复智能体（也可以直接点面板里的「完成登录」）。
 3. 智能体调用 `commit`：只读取该窗口的 cookie，写进持久 profile，然后关窗、销毁无痕上下文并删除临时目录。
 
 - 不读取、不保存用户名和密码；不复制 localStorage / IndexedDB；不碰你日常使用的 Chrome。
-- 没有捕获到 cookie 时 `commit` 会报错并**保留窗口**，可以登录完再提交。
+- 没有捕获到 cookie 时 `commit` 会报错并**保留登录**，可以登录完再提交。
 - `cancel` 直接关窗，不写 profile。
 - session cookie 导入时会改成 30 天后过期（否则关掉浏览器就丢）。
+- 内嵌面板要把密码按键经本机进程转发（不落盘、不打印）；不想这样就用 CLI 的 `login --browser` 走真实窗口。
 
 ## 默认值与配置
 
@@ -33,12 +34,15 @@
 |---|---|---|
 | Ipsenav 仓库 | `<repo>` | `IPSENAV_DSH_REPO` |
 | profile | `work` | `IPSENAV_DSH_PROFILE` |
+| 内嵌视图端口 | `18321` | `IPSENAV_VIEWER_PORT` |
+| 允许调用视图的 DSH origin | `http://127.0.0.1:2026` | `IPSENAV_VIEWER_ORIGIN` |
 
-普通会话使用 Ipsenav 的隔离桌面（不可见、不打扰你）；只有登录窗口会可见。
+普通会话和登录窗口都使用 Ipsenav 的隔离桌面（不可见、不打扰你）；只有内嵌视图起不来时才退回真实窗口。
 
 ## 已知限制
 
-- 第一版**没有**面板或按钮；登录只能由智能体在用户明确要求时调用 `ipsenav_login`。
+- 内嵌面板是 ~5–8fps 的 JPEG 帧轮询，不是视频流；动画会疏，中文 IME 组字不支持（请粘贴）。
+- 改完 `client.js` 或 `viewer.js` 后要刷新 DSH 页面才会加载新的 Client 代码。
 - 同一时刻只维护**一个**浏览器会话；`ipsenav_session {action:"open", profile}` 可换 profile。
 - 同一 profile 同时只能被一个进程占用；被占用时工具返回 `PROFILE_BUSY`，需要先关掉另一个会话。
 - Ipsenav 的 RPC 逐条串行处理：`ipsenav_act` 执行期间，其它 Ipsenav 工具会排队。

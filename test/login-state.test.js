@@ -33,6 +33,9 @@ const { MAX_EXPORT_BYTES, importLoginState, parseLoginExport } = await import('.
 const { buildExport } = await import('../extensions/login-export/popup.js');
 
 const EXT_DIR = path.join(ROOT, 'extensions', 'login-export');
+
+/** 扩展加载需要 pinned Chrome for Testing：标准版 Chrome 137+ 禁 `--load-extension`。 */
+const EXT_SKIP = chromePath ? false : '需要 pinned Chrome for Testing（系统 Chrome 137+ 禁 --load-extension）';
 const CLI = path.join(ROOT, 'src', 'cli.js');
 
 const future = Math.floor(Date.now() / 1000) + 3600;
@@ -189,7 +192,7 @@ test('CLI login：从文件导入并默认删除源文件', async () => {
   }
 });
 
-test('扩展：Chrome 里 chrome.cookies 能导出（不需要密码）', async () => {
+test('扩展：Chrome 里 chrome.cookies 能导出（不需要密码）', { skip: EXT_SKIP }, async () => {
   const session = await Session.open({ chromePath, mode: 'headless', extensions: [EXT_DIR] });
   try {
     await session.cdp.send('Storage.setCookies', {

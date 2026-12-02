@@ -10,8 +10,21 @@ import { Session } from '../src/session.js';
 import { FIXTURES_DIR } from '../src/paths.js';
 import { stripCrxHeader } from '../src/crx.js';
 import { prepareExtension } from '../src/extensions.js';
+import { resolvePinnedChrome } from '../src/runtime.js';
+import { STATE_DIR_NAME } from '../src/identity.js';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const EXT_DIR = path.join(FIXTURES_DIR, 'extension-hello');
+
+/**
+ * 扩展加载测试需要 pinned Chrome for Testing：标准版 Chrome 137+ 已禁止 `--load-extension`。
+ * 本机没有 pinned 运行时（例如删掉缓存后）就跳过，而不是假装失败。
+ */
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const pinnedCacheDir = path.join(ROOT, STATE_DIR_NAME, 'cache');
+const pinned = existsSync(pinnedCacheDir) ? await resolvePinnedChrome({ cacheDir: pinnedCacheDir }) : null;
+const EXT_SKIP = pinned ? false : '需要 pinned Chrome for Testing（系统 Chrome 137+ 禁 --load-extension）';
 
 /** 极简 ZIP 写入（store，无压缩），只为构造测试用 CRX。 */
 function crc32(buffer) {
@@ -133,7 +146,7 @@ test('prepareExtension：目录、zip、crx 都能变成可加载目录', async 
   assert.equal(crxMeta.name, 'Zip Ext');
 });
 
-test('启动时加载扩展：content script 生效，listExtensions 能读到 id/name', async () => {
+test('启动时加载扩展：content script 生效，listExtensions 能读到 id/name', { skip: EXT_SKIP }, async () => {
   const session = await Session.open({ mode: 'headless', extensions: [EXT_DIR] });
   try {
     await session.navigate(base);
