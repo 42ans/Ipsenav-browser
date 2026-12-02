@@ -57,7 +57,7 @@
 | 原语 | 参数 | 说明 |
 |---|---|---|
 | `observe` | `level: "outline" \| "compact" \| "focus" \| "cursor" \| "semantic" \| "brief" \| "thumb" \| "region" \| "ocr"`；`focus`、`task`、`mode`、`limit`、`offset`、`depth`、`fresh`、`ocr`、`lang`、`base` | 默认 `outline`；`focus` 语法与 `brief` 见下 |
-| `screenshot` | `fullPage`、`region`、`quality` | 兜底；高分辨率按需 |
+| `screenshot` | `format`（png / jpeg）、`quality`、`fullPage`、`selector`、`clip`、`scale`、`saveTo` | 落盘用；细节见「截图与录屏（v0.19）」 |
 | `events.subscribe` | `topics: ["navigation","network","console","dialog","download"]` | 可选；默认可不订阅 |
 
 ### 渐进式披露（v0.10）
@@ -165,6 +165,44 @@ observe({ level: "brief", task: "这个页面是做什么的？", mode: "auto" |
 | `drag(from, to, mode?)` | 指针式：`mouse.down` → 多段 `move` → `mouse.up`；`mode:"html5"`：`dragEnter/dragOver/drop` | HTML5 无法合成 `dragstart/dragend`，见风险 |
 
 > 待定：`click(target)` 的"先移动再点击"是否应默认开启停顿。倾向：是，停顿 50–150ms。
+
+## 截图与录屏（v0.19）
+
+两个能力都**落盘**：RPC 默认回 `path`，不把图片/视频塞进返回（除非调用方就是要 base64）。
+
+### 截图
+
+| 参数 | 说明 |
+|---|---|
+| `format` | `png`（默认）/ `jpeg` |
+| `quality` | JPEG 质量 0–100 |
+| `fullPage` | 整页：按 `Page.getLayoutMetrics` 的文档尺寸裁；单边 > 16384 px 或面积 > 64M px 会截断，返回 `clamped: true` 与 `contentSize` |
+| `selector` | 元素外框：先 `scrollIntoView`，再量 `getBoundingClientRect`（文档坐标）；找不到报 `TARGET_NOT_FOUND` |
+| `clip` | `{x, y, width, height}`，文档坐标、CSS 像素；宽高必须 > 0 |
+| `scale` | 与 `selector` / `clip` / `fullPage` 搭配的像素倍率，默认 1 |
+| `saveTo` | 绝对路径；给了就落盘并只回 `path`（不回 base64） |
+
+返回 `{format, mimeType, bytes, width, height, page, path?, base64?, clip?, clamped?, contentSize?}`：
+`width`/`height` 由图片头（PNG IHDR / JPEG SOFn）解析，与实际文件一致。
+
+- 优先级 `selector` > `clip` > `fullPage`；都不给 = 当前视口。
+- 视口截图不带 `clip`，按浏览器 DPR 出图。
+
+### 录屏
+
+| RPC | 参数 | 说明 |
+|---|---|---|
+| `record.start` | `fps`（1–30，默认 10）、`quality`（1–100，默认 60）、`bitrate`（200k–20M，默认 2.5M）、`maxMs`（默认 120000，上限 600000） | 开录；返回 `recording / state / width / height / fps / maxMs` |
+| `record.status` | — | 进行中回帧数、丢帧、已录时长；结束后带 `finished` |
+| `record.stop` | `path`（必填） | 停录、封 WebM 并写盘；返回 `{path, format:"webm", bytes, frames, keyframes, dropped, durationMs, width, height, fps}` |
+
+规则：
+
+- 帧源是 CDP screencast（页面重绘才有帧）；`fps` 是上限，页面不动时录出来就是静止画面。
+- 编码在**同一个浏览器的离屏窗口**里做（WebCodecs VP8），不新增用户可见标签、不抢被录页面的焦点；录屏窗口不出现在 `state.tabs` / `tab.list` 里。
+- `.webm` 自带 `Duration` 与 `Cues`：播放器显示正确时长、能拖动进度条（MediaRecorder 的流式 WebM 做不到）。
+- `maxMs` 到点自动停，数据留在会话里，下一次 `record.stop` 仍会写盘（`autoStopped: true`）。
+- 会话关闭时自动停掉并清掉录屏窗口；没在录时 `record.stop` 报 `INVALID_ARGUMENT`。
 
 ## 开发者脚本（v0.9）
 

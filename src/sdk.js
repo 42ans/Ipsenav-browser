@@ -157,6 +157,22 @@ export class IpsenavClient {
     return this.call('screenshot', { sessionId, ...options });
   }
 
+  /**
+   * 录屏（v0.19）：start → 页面动作 → stop(path)。
+   * stop 必须给 path，结果是一个 .webm 文件；start 返回录制参数与状态。
+   */
+  recordStart(sessionId, options = {}) {
+    return this.call('record.start', { sessionId, ...options });
+  }
+
+  recordStatus(sessionId) {
+    return this.call('record.status', { sessionId });
+  }
+
+  recordStop(sessionId, path) {
+    return this.call('record.stop', { sessionId, path });
+  }
+
   async close(sessionId) {
     return this.call('session.close', { sessionId });
   }

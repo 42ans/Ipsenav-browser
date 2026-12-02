@@ -9,12 +9,21 @@
 
 | 工具 | 作用 |
 |---|---|
-| `ipsenav_state` | 当前 URL、标签、加载状态、对话框、下载 |
+| `ipsenav_state` | 当前 URL、标签、加载状态、对话框、下载、录屏状态 |
 | `ipsenav_observe` | 语义快照：`outline`（默认）/ `compact` / `focus` / `cursor` / `semantic` / `brief` / `ocr` / `thumb` / `region`；`thumb` / `region` 可加 `saveTo`（绝对路径）把截图落盘 |
+| `ipsenav_screenshot` | 截图落盘：视口 / 整页（`fullPage`）/ 单个元素（`selector`）/ 精确裁剪（`clip`）；回路径、格式、像素尺寸 |
+| `ipsenav_record` | 录屏成 `.webm`：`start` → 做页面动作 → `stop` 落盘；回路径、时长、尺寸、帧数 |
 | `ipsenav_act` | 一次调用执行一串动作原语（navigate / click / fill / key.text / waitFor …） |
 | `ipsenav_extract` | 确定性抽取：表单字段、表格、链接、正文（不调用模型） |
 | `ipsenav_session` | 查看 / 打开 / 关闭浏览器会话（可换 profile） |
 | `ipsenav_login` | 三步登录：`begin` 打开一个**可见**的无痕登录窗口 → 用户在里面登录 → `commit` 只复制 cookie 并关窗 |
+
+## 截图与录屏
+
+- 截图和录屏都**写文件**，不把 base64 塞进上下文；返回的是绝对路径 + 尺寸，可以直接在回答里引用或再读取。
+- 默认落在 `<临时目录>/ipsenav-dsh/`（文件名带时间戳），可用 `IPSENAV_DSH_MEDIA_DIR` 换目录，也可以在调用时传 `path`。
+- 截图：默认当前视口；`fullPage` 抓整个文档（超长页面会被截断并在 `clamped` 里说明）；`selector` 抓单个元素；`clip` 用文档坐标 `[x, y, w, h]` 精确裁。
+- 录屏：`start` 后立刻开始采集（默认 10fps，`maxMs` 到点自动停），`stop` 写文件。画面来自浏览器自己的渲染，编码器跑在同一个浏览器的**离屏窗口**里——不会多出标签页、不抢被录页面的焦点，`.webm` 带正确时长、可拖动进度条。
 
 ## 登录（不碰密码）
 
@@ -34,8 +43,9 @@
 |---|---|---|
 | Ipsenav 仓库 | `<repo>` | `IPSENAV_DSH_REPO` |
 | profile | `work` | `IPSENAV_DSH_PROFILE` |
+| 截图 / 录屏目录 | `<临时目录>\ipsenav-dsh` | `IPSENAV_DSH_MEDIA_DIR` |
 
-普通会话走 Ipsenav 的隔离桌面（不可见、不打扰你）；登录窗口是唯一会占用你桌面的形态，且由用户的登录请求触发。
+普通会话走 Ipsenav 的隔离桌面（不可见、不打扰你）；登录窗口是唯一会占用你桌面的形态，且由用户的登录请求触发。录屏窗口在隔离桌面上、位于屏幕外，你看不到它。
 
 ## 已知限制
 

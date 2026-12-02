@@ -2,7 +2,7 @@
 
 > 给 LLM 的人类等价浏览器 I/O 层。
 
-**状态：MVP 可运行（v0.17.0，零依赖）。** 默认自下载固定版本 Chromium；设计文档仍是方向，实现、实测与限制见 [docs/mvp.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/mvp.md)。
+**状态：MVP 可运行（v0.19.0，零依赖）。** 默认自下载固定版本 Chromium；设计文档仍是方向，实现、实测与限制见 [docs/mvp.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/mvp.md)。
 
 ---
 
@@ -27,6 +27,8 @@
 > v0.16 登录态导入：装一次扩展 `extensions/login-export`，点一下把**你日常 Chrome** 里已登录站点的 cookie 导出；`ipsenav login --profile <name>` 写进我们自己的 profile，之后 AI 不需要密码、也不需要接管你的窗口。直连/复制 profile 两条路已被 Chrome 封死（v20 App-Bound + 136+ 默认目录禁调试，实测 503 条 → 0 条可读），见 D27。
 >
 > v0.18 登录窗口：DSH 插件的 `ipsenav_login` 打开一个**可见**的无痕 Chrome 窗口让用户登录，`commit` 只复制 cookie；CLI 的 `ipsenav login --profile <name> --browser` 走同一形态。内嵌到 Web UI 的方案试过又撤了（帧 + 输入转发；卡的根源与登录态归属见 D31 / D32），其余所有会话仍跑在隔离桌面，不弹窗。
+>
+> v0.19 截图与录屏：`screenshot` 补齐**整页 / 单个元素 / 精确裁剪 / JPEG**（尺寸由图片头回填），DSH 插件多出 `ipsenav_screenshot` 与 `ipsenav_record` 两个工具。录屏用 Chrome 的 WebCodecs(VP8) 编码 + 自写 WebM 封装（带 `Duration`/`Cues`，时长正确、能拖进度条），编码器跑在同一个浏览器的**离屏窗口**里——不多标签、不抢焦点，也不依赖 ffmpeg。见 D33。
 
 > v0.7 修正：默认不再跑 `--headless`，而是让 Chrome **真有窗口**、跑在 Windows 的一个非输入桌面（隔离桌面）上——内核按有头渲染，窗口从不参与你屏幕的合成。详见 [docs/mvp.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/mvp.md) 与 [docs/08-fingerprint.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/08-fingerprint.md)。
 
@@ -76,6 +78,7 @@ README.md → docs/07-handoff.md → docs/01-goal.md → docs/02-architecture.md
 ## 当前边界
 
 - 可运行：`act`（轨迹/点击/输入/导航/历史/视口/拖拽/对话框/上传/下载/多标签/frame）、`observe`（默认地图 + `focus` 全页检索 + `cursor` 分页 + `semantic` 兼容档 + L1 缩略图 + L2 局部高清 + OCR）、`state`（含页面异常）、`events`（导航/网络/控制台/对话框/下载/异常）、`screenshot`、stdio JSON-RPC、参考 SDK；
+- **截图与录屏（v0.19）**：`screenshot` 支持视口 / 整页 / 元素 / 精确裁剪、PNG / JPEG、`saveTo` 落盘，`width/height` 由图片头回填；`record.start/stop/status` 把页面录成 `.webm`（CDP screencast 取帧 → WebCodecs VP8 编码 → 自写 WebM 封装，带 `Duration`/`Cues`，时长正确、可拖动），编码器在同一个浏览器的**离屏窗口**里，不多标签、不抢焦点、不需要 ffmpeg（D33）；
 - **输入保真（v0.8）**：键盘 `keydown→keypress→beforeinput→input→keyup`、左右修饰键、长按重复、IME 组合、双击/三击、指针参数；HTML5 拖拽支持投放侧事件（`dragstart/dragend` 无法合成，已记录）；同进程 iframe 可定位/点击/求值；
 - **高阶工具（v0.8）**：目标支持 `ref / selector / role+name / text / point`；`locate`、`moveTo`、`clickAndWait`（点击已发生会明说）、`runUntil`（最多重试 5 次）、`waitForStable`（网络空闲 + DOM 静默）；
 - **开发者脚本（v0.9）**：`eval` 支持隔离世界（页面看不到）与 frame；`script.add/remove/list` 预注入，先于页面脚本执行；CLI `ipsenav eval`；
@@ -93,7 +96,7 @@ README.md → docs/07-handoff.md → docs/01-goal.md → docs/02-architecture.md
 - **不往操作者桌面留痕**：默认关掉 Chromium 的 `OmniboxEverywhere`（否则每开一个会话就多一个通知区放大镜图标，并往开始菜单装"使用 Chromium 搜索"快捷方式）；`ipsenav cleanup` 可清历史残留，`self-check` 有"系统无残留"检查；
 - **指纹现状**：`navigator.webdriver` 已为 `false`；隔离桌面下页面与 Worker 的 UA 都不含 `HeadlessChrome`，`screen`/`outerWidth`/`availHeight` 是真值，creepjs 的 headless 判定 **0%**（同版本无头基线 67%），详见 [docs/08-fingerprint.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/08-fingerprint.md)；
 - 未实现：L3 帧流、跨进程 iframe、容器隔离；
-- **DSH 插件（v0.1.0，第一版）**：`dsh/ipsenav-browser/`，Host-only，6 个工具（`ipsenav_state` / `observe` / `act` / `extract` / `session` / `login`）；普通会话仍是隔离桌面，`ipsenav_login` 才会开可见窗口（仅用户明确要求时）；无 Client UI。
+- **DSH 插件（v0.5.0，第一版）**：`dsh/ipsenav-browser/`，Host-only，8 个工具（`ipsenav_state` / `observe` / `screenshot` / `record` / `act` / `extract` / `session` / `login`）；普通会话仍是隔离桌面，`ipsenav_login` 才会开可见窗口（仅用户明确要求时），录屏在离屏窗口里编码；无 Client UI。
 
 ## 快速开始
 

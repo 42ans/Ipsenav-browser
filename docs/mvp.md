@@ -34,6 +34,16 @@ v0.17.0 新增——**内置登录窗口：不用装扩展，也不用密码**�
 
 同时，**旧名兼容层按 D23 在 0.17.0 移除**：旧环境变量前缀、旧 `browsim` bin、`BrowsimError` / `BrowsimClient` 别名、`.browsim` 状态目录与旧锁都不再识别；运行时旧名 0 处，只在历史文档保留记载。
 
+v0.19.0 新增——**截图落盘 + 录屏**（DSH 插件补 `ipsenav_screenshot` / `ipsenav_record`）：
+
+| 项 | 内容 | 实测（本机） |
+|---|---|---|
+| 截图 | `screenshot` 支持视口 / `fullPage`（按 `Page.getLayoutMetrics` 的文档尺寸裁）/ `selector`（元素外框）/ `clip`（文档坐标）、PNG / JPEG、`saveTo`；`width/height` 由图片头解析（`src/image.js`，PNG IHDR / JPEG SOFn） | 视口 1280×800；`long.html` 整页 1265×12800（滚动条让宽度少 15px）；`#section-3` → 1280×320；`clip {10,20,300,120}` → 300×120 JPEG，文件头尺寸与返回值一致 |
+| 录屏 | `record.start/stop/status`：CDP screencast 取帧 → 同一个浏览器的离屏窗口里 WebCodecs(VP8) 编码 → 编码块经 `Runtime.addBinding` 回传 → `src/webm.js` 自封 WebM（`Duration` + `Cues`） | 1100×780、10fps、录 2.5s：22–23 帧 / 37–39KB；预热 63–74ms；Chrome 解码回读 `duration 2.525s`、`1280×800`、`seekable 1`，拖到 1.2s 画面与 0.2s 不同 |
+| 观感 | 不新增用户可见标签、不抢被录页面焦点；录屏窗口不在 `state.tabs` / `tab.list` 里；不开 ffmpeg、零依赖 | 录制期间 `document.hasFocus()` 仍在被录页面；关闭会话自动停录并清掉窗口 |
+
+为什么不用 MediaRecorder（流式 WebM 没有 Duration、后台标签一个字节都不出）与为什么必须"离屏窗口"（后台标签的 `VideoEncoder` 只排队不出块）、首个编码器 4.6s → 软件编码 16ms 的预热数据，见 [04-decisions.md](04-decisions.md) D33。
+
 v0.16.0 新增——**登录态导入：不用密码，AI 也能用已登录的浏览器**：
 
 | 项 | 内容 | 实测（本机） |
@@ -361,7 +371,8 @@ JSON-RPC 请求（一行一条，NDJSON）：
 | 启动模式 | 默认 **isolated**（隔离桌面）；`headless` / `visible` 可选。宿主就绪 ~0.9s（含 PowerShell 内联编译）、会话打开 ~1.3s、关闭 ~0.8s；浏览器 13–16 个进程 |
 | 视口 | 默认钉在 **1280×800 @1**：有头模式用真实窗口自适应（实测内框 1280×800、外框 1296×951、dpr=1），无头与 `viewport.set` 用 `Emulation` |
 | 窗口可见性 | 会话期间我们的 chrome 进程 `MainWindowHandle` 全为 0，前台窗口前后不变（`self-check` 断言） |
-| 截图 | 1280×800 PNG；`region` 120×80 @2x → 240×160，与 v0.6 契约一致 |
+| 截图（v0.19） | 视口 **1280×800 PNG**；整页 **1265×12800**（滚动条占 15px）；元素 `#section-3` → **1280×320**；`clip {10,20,300,120}` → **300×120 JPEG**；返回的 `width/height` 与文件头一致 |
+| 录屏（v0.19） | 1100×780 / 10fps / 2.5s → **22–23 帧 / 37–39KB**；预热 **63–74ms**；Chrome 回读 `duration 2.525s`、`seekable 1`，0.2s 与 1.2s 两帧像素和不同（确实在动）；1.6s 的录制从 `start` 到 `stop` 约 **1.8s** |
 | 运行时安装 | 210,600,182 字节 / 305 个文件；sha256 `ae0deef2…a0586`；命中缓存后零网络 |
 | 本地演示 | 63 事件 / 29 次 `mousemove` / 全部 `isTrusted` / 点击命中；p50 0.68ms、p95 1.32ms |
 | 真实站点登录 | saucedemo 登录成功，商品页 8 个按钮，快照 39–45 节点 / 6.6–7.6KB |
@@ -392,7 +403,7 @@ JSON-RPC 请求（一行一条，NDJSON）：
 | 复制 profile 的实测（v0.16，反证） | 源 `Network/Cookies` 327,680B / **503 条 v20**；复制到新目录后同一 `chrome.exe` 启动：`Storage.getCookies` **0 条**，库文件字节数不变；junction（`mklink /J`）与 CfT 二进制结果相同 |
 | 登录窗口（v0.17） | 内置可见临时浏览器里 2 条 `Set-Cookie` → 回车/`commit` 后 **2/2 verified**，新会话页面收到 `lb=1; lb2=2`；窗口关闭后 `profiles/temp/run-*` 目录消失；CLI 在非交互终端明确拒绝 |
 | session cookie（v0.17） | 没有过期时间的 cookie 导入时改成 30 天后过期（`sessionConverted` 计数）；不改的话 Chrome 正常退出就会丢掉，重开 profile 等于没登录 |
-| 自动化测试 | **176 项**（有 pinned 运行时全绿；删掉 pinned 缓存后 2 项扩展加载测试自动跳过——标准版 Chrome 137+ 禁 `--load-extension`）。跑法 `node --test --test-concurrency=4` 约 60–130s（默认并发在这台 22 核机器上会同时起十几个 Chrome，偶发 `DevToolsActivePort` 超时/崩溃观察超时；单文件与 4 并发均稳定）。0.4.0 撤回内嵌视图（删 2 项 login-viewer，D32）、新增 1 项调试端口参数；2026-12-02 修掉"CDP 连接失败: ws://127.0.0.1:1719"这种偶发——Chrome 自选端口撞上 Chromium 受限端口（1719 / 6679 实测各一次），而 Node 的 WebSocket 拒连它们；现在由 `pickDebugPort` 指定 ≥20000 的端口。v0.17 新增 4 项 login-browser；2026-12-01 新增 1 项有头参数（`--disable-infobars`）、1 项登录窗口无痕（OTR 上下文，D30）、修掉一个测试端口偶发（Windows 动态端口从 1024 起，`listen(0)` 会撞上 Chrome 受限端口 → `ERR_UNSAFE_PORT`，改用 `test-support/listen.js` 的 `listenSafe`，一次全量曾因此挂 12 项）。v0.16 新增 6 项 login-state；v0.15 新增 16 项；v0.14 新增 8 项 identity；含 9 项崩溃恢复；focus / observe-focus / ocr 共 26 项；v0.11 的 LLM 路径按要求未写 mock 测试，已用真实 API 跑 4 个任务） |
+| 自动化测试 | **183 项**（181 过 + 2 跳过——扩展加载需要 pinned Chrome for Testing；删掉 pinned 缓存后标准版 Chrome 137+ 禁 `--load-extension`）。跑法 `node --test --test-concurrency=4` 约 60–130s（默认并发在这台 22 核机器上会同时起十几个 Chrome，偶发 `DevToolsActivePort` 超时/崩溃观察超时；单文件与 4 并发均稳定）。v0.19 新增 `test/media.test.js` **7 项**（截图 5 + 录屏 2，含让 Chrome 自己解码并拖动比对画面）；0.4.0 撤回内嵌视图（删 2 项 login-viewer，D32）、新增 1 项调试端口参数；2026-12-02 修掉"CDP 连接失败: ws://127.0.0.1:1719"这种偶发——Chrome 自选端口撞上 Chromium 受限端口（1719 / 6679 实测各一次），而 Node 的 WebSocket 拒连它们；现在由 `pickDebugPort` 指定 ≥20000 的端口。v0.17 新增 4 项 login-browser；2026-12-01 新增 1 项有头参数（`--disable-infobars`）、1 项登录窗口无痕（OTR 上下文，D30）、修掉一个测试端口偶发（Windows 动态端口从 1024 起，`listen(0)` 会撞上 Chrome 受限端口 → `ERR_UNSAFE_PORT`，改用 `test-support/listen.js` 的 `listenSafe`，一次全量曾因此挂 12 项）。v0.16 新增 6 项 login-state；v0.15 新增 16 项；v0.14 新增 8 项 identity；含 9 项崩溃恢复；focus / observe-focus / ocr 共 26 项；v0.11 的 LLM 路径按要求未写 mock 测试，已用真实 API 跑 4 个任务） |
 | 能力自检 | **29/29 通过**，约 30s（新增 焦点观察 / OCR 文字定位 / 崩溃恢复） |
 | 依赖 | 0（只用 Node 内置 `fetch` / `WebSocket` / `node:test`） |
 
@@ -456,6 +467,9 @@ src/
   actions.js   时间轴执行器：计划时刻 vs 实际时刻，逐步记录偏差
   human.js     拟人模型：Fitts 时长、三次贝塞尔、微抖动、打字节奏（可复现种子）
   observe.js   观察 v2：索引 / outline / focus / cursor / semantic / OCR 接入
+  record.js    录屏：screencast 取帧 → 离屏窗口 WebCodecs(VP8) → 编码块回收 → 交给 webm.js
+  webm.js      零依赖 WebM 封装（EBML / Cluster / Cues / Duration），给录屏用
+  image.js     图片头解析：PNG IHDR / JPEG SOFn 取宽高（截图返回值用）
   focus.js     焦点规格：正则 / 字面量 / 角色 / 区域 / ref / 组合
   ocr.js       OCR 引擎：Windows WinRT / 外部命令 / 探测与缓存
   recall.js    确定性召回：关键词/IDF、OCR 证据、正文摘录、候选 ref
@@ -493,7 +507,7 @@ scripts/
 3. 隔离桌面的窗口位置固定 `0,0`（启动参数写死），真实用户窗口位置通常不固定；
 4. **跨进程 iframe（OOPIF）**：同进程 iframe 的定位/点击/求值可用；OOPIF 没有父页面可访问的 `contentDocument`，明确报 `UNSUPPORTED`，留给后续 auto-attach；
 5. **HTML5 拖拽只能合成投放侧**：合成鼠标在 headless 与隔离桌面都不会启动原生 drag 循环，因此 `dragstart/dragend` 与拖动图标无法产生；`drag mode:'html5'` 提供目标侧 `dragEnter/dragOver/drop` + dataTransfer；
-6. 视觉分层 L3（帧流）未实现；L1/L2 是按需截图，不是流；
+6. 视觉分层 L3（实时帧流）未实现；L1/L2 是按需截图，录屏（v0.19）是按需采集、不是持续流；
 7. 非 win64 平台的 sha256 未 pin（首次安装 TOFU + 告警），需要在对应平台各跑一次 `scripts/pin-runtime.js --write`；
 8. 无自动重试/补偿策略（`runUntil` 是显式重试糖，不是全局策略）；崩溃恢复（v0.13）只重建浏览器、不重放动作；`stopOnError` 后仍由调用方决定补偿；
 9. 增量观察跨页面时只返回全量（`reset: true`），不做跨导航的语义对齐；
@@ -523,7 +537,8 @@ scripts/
 33. **直接 attach / 复制 profile 已证伪**：Chrome 136+ 默认 profile 禁调试端口；Chrome 127+ 的 v20 App-Bound Encryption 让复制品解不开（本机 503 → 0）。所以 "驱动用户真正在用的那个 Chrome 窗口" 仍不做（D27 边界；会破坏隔离桌面与不干扰承诺）；
 34. **内置登录窗口会占用户桌面**：只在显式 `login --browser` / `login.begin` 时弹出，默认会话仍不弹窗；CLI 路径需要交互终端，非交互宿主必须用 RPC 并提供"完成/取消"入口；
 35. **登录窗口的 session cookie 变成 30 天持久 cookie**：不这样改，Chrome 正常退出就会丢掉它们；30 天后需重新登录。窗口关闭后临时 profile 整目录删除，不留历史/缓存/密码；
-36. **旧名兼容层已按 D23 移除**：`BROWSIM_*` 环境变量、`browsim` 命令、`.browsim` 状态目录与旧锁、旧类名别名都不再识别；0.13 及以前的旧目录不会自动迁移，需要就手动改名。
+36. **旧名兼容层已按 D23 移除**：`BROWSIM_*` 环境变量、`browsim` 命令、`.browsim` 状态目录与旧锁、旧类名别名都不再识别；0.13 及以前的旧目录不会自动迁移，需要就手动改名；
+37. **录屏有采集边界**：帧源是页面重绘（页面静止时录出来就是静止画面），`fps` 是上限；编码器在同一个浏览器的离屏窗口里（后台标签会把编码器挂起），`visible` 模式下录制期间任务栏可能多一个离屏窗口；不录声音；视频是 VP8 WebM（Chrome/Edge/Firefox/VLC 可放，Windows 自带播放器要装解码器）；整页截图超过 16384px 单边或 64M 像素会截断并标 `clamped`。
 
 ## 9. 下一条路
 

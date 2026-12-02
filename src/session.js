@@ -13,6 +13,7 @@ import { runSteps } from './actions.js';
 import { observe } from './observe.js';
 import { extract } from './extract.js';
 import { getState, waitNetworkIdle } from './state.js';
+import { Recorder } from './record.js';
 import { IpsenavError, Codes } from './errors.js';
 import { WORLD_NAME } from './identity.js';
 import { describeStats, nowUs, sleep } from './util.js';
@@ -34,6 +35,29 @@ const NAVIGATION_HINTS = {
 function describeNavigationError(errorText, url) {
   const hint = NAVIGATION_HINTS[errorText];
   return hint ? `导航失败：${errorText}（${hint}）：${url}` : `导航失败：${errorText}`;
+}
+
+/** 整页截图的硬上限：单边 16384 px、总面积 64M px（再大 Chrome 会直接失败）。 */
+const MAX_CAPTURE_SIDE = 16384;
+const MAX_CAPTURE_PIXELS = 64_000_000;
+
+/** 裁切参数归一化：文档坐标，宽高必须为正。 */
+function normalizeClip(clip) {
+  const numbers = ['x', 'y', 'width', 'height'].map((key) => Number(clip?.[key]));
+  if (!numbers.every((value) => Number.isFinite(value))) {
+    throw new IpsenavError(Codes.INVALID_ARGUMENT, 'clip 需要 {x, y, width, height}（文档坐标，CSS 像素）');
+  }
+  const [x, y, width, height] = numbers;
+  if (width <= 0 || height <= 0) {
+    throw new IpsenavError(Codes.INVALID_ARGUMENT, `clip 的宽高必须大于 0（${width}×${height}）`);
+  }
+  return {
+    x,
+    y,
+    width,
+    height,
+    ...(Number(clip.scale) > 0 ? { scale: Number(clip.scale) } : {}),
+  };
 }
 
 /**
@@ -191,6 +215,10 @@ export class Session {
     this.eventTopics = new Set(['navigation', 'dialog', 'download', 'console', 'error', 'session']);
     this.input = new CDPInput(this);
     this.frameId = null;
+    /** 录屏：离屏窗口里的 WebCodecs 编码器（v0.19）。 */
+    this.recorder = null;
+    /** 录屏窗口的 targetId：它不是用户标签页，state/listTabs 里要滤掉。 */
+    this.recorderTargetId = null;
     this.contexts = new Map();
     this.isolatedContexts = new Map();
     this.pendingDrag = null;
@@ -1379,7 +1407,7 @@ export class Session {
       const response = await fetch(`http://127.0.0.1:${this.chrome.port}/json/list`);
       const targets = await response.json();
       return targets
-        .filter((target) => target.type === 'page')
+        .filter((target) => target.type === 'page' && target.id !== this.recorderTargetId)
         .map((target) => ({
           targetId: target.id,
           title: target.title,
@@ -1436,12 +1464,115 @@ export class Session {
     return { closed: targetId, active: created.targetId };
   }
 
-  async screenshot({ format = 'png', quality = undefined, fullPage = false, clip = undefined } = {}) {
-    const params = { format, captureBeyondViewport: fullPage };
-    if (quality !== undefined) params.quality = quality;
-    if (clip) params.clip = { ...clip, scale: clip.scale ?? 1 };
+  /**
+   * 截图，只回 buffer（observe / CLI 的老接口）。
+   * @param {{format?: 'png'|'jpeg', quality?: number, fullPage?: boolean, clip?: {x: number, y: number, width: number, height: number, scale?: number}, selector?: string, scale?: number}} [options]
+   * @returns {Promise<Buffer>}
+   */
+  async screenshot(options = {}) {
+    const result = await this.capture(options);
+    return result.buffer;
+  }
+
+  /**
+   * 截图并回裁切信息。
+   * - 不传 selector / clip / fullPage：当前视口
+   * - selector：元素外框（先滚到可见）
+   * - fullPage：整个文档（过长会截断，clamped 为 true）
+   * - clip：文档坐标，CSS 像素
+   */
+  async capture({ format = 'png', quality = undefined, fullPage = false, clip = undefined, selector = undefined, scale = undefined } = {}) {
+    if (format !== 'png' && format !== 'jpeg') {
+      throw new IpsenavError(Codes.INVALID_ARGUMENT, `不支持的截图格式: ${format}（png / jpeg）`);
+    }
+    if (quality !== undefined && (!Number.isFinite(Number(quality)) || Number(quality) < 0 || Number(quality) > 100)) {
+      throw new IpsenavError(Codes.INVALID_ARGUMENT, `quality 超出范围：${quality}（0–100）`);
+    }
+
+    let rect = null;
+    let clamped = false;
+    let contentSize = null;
+
+    if (selector) {
+      if (typeof selector !== 'string' || selector.trim() === '') {
+        throw new IpsenavError(Codes.INVALID_ARGUMENT, 'selector 必须是非空字符串');
+      }
+      rect = await this.#elementRect(selector);
+    } else if (clip) {
+      rect = normalizeClip(clip);
+    } else if (fullPage) {
+      const page = await this.#fullPageClip();
+      rect = page.clip;
+      clamped = page.clamped;
+      contentSize = page.contentSize;
+    }
+
+    const params = { format };
+    if (quality !== undefined) params.quality = Math.round(Number(quality));
+    if (rect) {
+      params.captureBeyondViewport = true;
+      params.clip = { ...rect, scale: rect.scale ?? (Number(scale) > 0 ? Number(scale) : 1) };
+    }
+
     const result = await this.send('Page.captureScreenshot', params);
-    return Buffer.from(result.data, 'base64');
+    return {
+      buffer: Buffer.from(result.data, 'base64'),
+      clip: rect ? { ...rect, scale: params.clip.scale } : null,
+      clamped,
+      contentSize,
+    };
+  }
+
+  /** 元素外框（文档坐标）：先滚到可见再量，避免拿到视口外的旧坐标。 */
+  async #elementRect(selector) {
+    const measure = `(() => {
+      const element = document.querySelector(${JSON.stringify(selector)});
+      if (!element) return null;
+      const box = element.getBoundingClientRect();
+      return { x: box.left + window.scrollX, y: box.top + window.scrollY, width: box.width, height: box.height };
+    })()`;
+    const first = await this.eval(measure);
+    if (!first) throw new IpsenavError(Codes.TARGET_NOT_FOUND, `选择器未匹配到元素: ${selector}`);
+    await this.eval(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: 'center', inline: 'center' })`);
+    await sleep(120);
+    const rect = await this.eval(measure);
+    if (!rect) throw new IpsenavError(Codes.TARGET_GONE, `元素在截图前消失了: ${selector}`);
+    if (!(rect.width > 0) || !(rect.height > 0)) {
+      throw new IpsenavError(Codes.INVALID_ARGUMENT, `元素没有可见尺寸（${rect.width}×${rect.height}）: ${selector}`);
+    }
+    return normalizeClip(rect);
+  }
+
+  /** 整页裁切：按布局尺寸取，超过单边/总面积上限就截断并标出来。 */
+  async #fullPageClip() {
+    const metrics = await this.send('Page.getLayoutMetrics');
+    const size = metrics.cssContentSize ?? metrics.contentSize ?? {};
+    const contentWidth = Math.max(1, Math.ceil(Number(size.width) || this.viewport.w));
+    const contentHeight = Math.max(1, Math.ceil(Number(size.height) || this.viewport.h));
+    const width = Math.min(contentWidth, MAX_CAPTURE_SIDE);
+    const height = Math.min(contentHeight, MAX_CAPTURE_SIDE, Math.floor(MAX_CAPTURE_PIXELS / width));
+    const clamped = width < contentWidth || height < contentHeight;
+    return {
+      clip: { x: 0, y: 0, width: Math.max(1, width), height: Math.max(1, height) },
+      clamped,
+      contentSize: { width: contentWidth, height: contentHeight },
+    };
+  }
+
+  /* ------------------------------ 录屏（v0.19） ------------------------------ */
+
+  async recordStart(options = {}) {
+    this.recorder ??= new Recorder(this);
+    return this.recorder.start(options);
+  }
+
+  async recordStop() {
+    if (!this.recorder) throw new IpsenavError(Codes.INVALID_ARGUMENT, '没有在录屏（先 record.start）');
+    return this.recorder.stop();
+  }
+
+  recordStatus() {
+    return this.recorder ? this.recorder.status() : { recording: false, state: 'idle' };
   }
 
   /** 轻量检查点：只读，不发动作。对话框阻塞时跳过求值，避免挂住。 */
@@ -1529,6 +1660,8 @@ export class Session {
   async close() {
     if (this.closed) return;
     this.closed = true;
+    // 录屏窗口先收掉（它自己的 target，不走下面的关闭流程）。
+    await this.recorder?.dispose().catch(() => {});
     try {
       if (this.targetId) await this.send('Target.closeTarget', { targetId: this.targetId }, undefined);
     } catch {

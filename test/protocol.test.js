@@ -22,7 +22,7 @@ test.after(async () => {
 test('协议版本与能力', async () => {
   const info = await client.version();
   assert.equal(info.protocolVersion, 1);
-  assert.deepEqual(info.capabilities, ['act', 'observe', 'extract', 'state', 'screenshot', 'events', 'recover', 'login']);
+  assert.deepEqual(info.capabilities, ['act', 'observe', 'extract', 'state', 'screenshot', 'record', 'events', 'recover', 'login']);
 });
 
 test('宿主通过 JSON-RPC 完成 open → act → observe → close', async () => {

@@ -1,9 +1,9 @@
 {
   "name": "@local/ipsenav-browser",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
-  "description": "Ipsenav browser tools: observe and drive a real Chrome in turns, with a persistent login profile and a visible incognito login window.",
+  "description": "Ipsenav browser tools: observe, drive, screenshot and record a real Chrome in turns, with a persistent login profile and a visible incognito login window.",
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json",

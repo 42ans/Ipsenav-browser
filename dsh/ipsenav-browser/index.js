@@ -1,14 +1,15 @@
 /**
  * Ipsenav 浏览器插件（DSH Host 插件）。
  *
- * 六个面向模型的工具，全部通过 `node src/cli.js serve` 的 stdio NDJSON JSON-RPC 驱动：
- *   ipsenav_state / ipsenav_observe / ipsenav_act / ipsenav_extract
- *   ipsenav_session / ipsenav_login
+ * 八个面向模型的工具，全部通过 `node src/cli.js serve` 的 stdio NDJSON JSON-RPC 驱动：
+ *   ipsenav_state / ipsenav_observe / ipsenav_screenshot / ipsenav_record
+ *   ipsenav_act / ipsenav_extract / ipsenav_session / ipsenav_login
  *
  * 设计约束（第一版）：
  * - 一个插件进程一个浏览器会话，首次调用时惰性 open，之后复用；
  * - 普通会话走 Ipsenav 默认的隔离桌面（不可见）；
  * - 登录窗口是一个**可见**的 Chrome 窗口：用户在里面正常登录，我们只读 cookie（D32）；
+ * - 录屏在同一个浏览器里开一个离屏窗口做编码，不新增用户可见标签（D33）；
  * - act 不自动重试：重放可能重复提交。
  *
  * 说明：本包以「链接的工作区目录」安装，裸导入 `@deepseek-ai/dsh-tools` 解析不到，
@@ -17,6 +18,7 @@
  */
 
 import { spawn } from 'node:child_process'
+import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 
@@ -32,6 +34,17 @@ const DEFAULT_PROFILE = process.env.IPSENAV_DSH_PROFILE || 'work'
 const MAX_TEXT = 60000
 const ACT_TIMEOUT_MS = 180000
 const CALL_TIMEOUT_MS = 60000
+
+/** 截图/录屏的默认落盘目录：系统临时目录下的 ipsenav-dsh，可用 IPSENAV_DSH_MEDIA_DIR 覆盖。 */
+function mediaDir() {
+  return process.env.IPSENAV_DSH_MEDIA_DIR || path.join(os.tmpdir(), 'ipsenav-dsh')
+}
+
+function mediaPath(kind, extension) {
+  // 到毫秒，避免同一秒里连续两次截图/录屏互相覆盖。
+  const stamp = new Date().toISOString().slice(0, 23).replace('T', '-').replace(/:/g, '')
+  return path.join(mediaDir(), `${kind}-${stamp}.${extension}`)
+}
 
 /* ------------------------------------------------------------------ *
  * NDJSON JSON-RPC 客户端
@@ -257,6 +270,38 @@ function createRuntime() {
     return request('extract', params)
   }
 
+  async function screenshot(args = {}) {
+    const format = args.format === 'jpeg' ? 'jpeg' : 'png'
+    const params = {
+      format,
+      saveTo: args.path || mediaPath('shot', format === 'jpeg' ? 'jpg' : 'png'),
+    }
+    for (const key of ['quality', 'fullPage', 'selector', 'clip', 'scale']) {
+      if (args[key] !== undefined && args[key] !== null) params[key] = args[key]
+    }
+    return request('screenshot', params)
+  }
+
+  async function record(args = {}) {
+    const action = args.action ?? 'status'
+    if (action === 'start') {
+      const params = {}
+      for (const key of ['fps', 'quality', 'bitrate', 'maxMs']) {
+        if (args[key] !== undefined && args[key] !== null) params[key] = args[key]
+      }
+      const result = await request('record.start', params)
+      return {
+        ...result,
+        hint: '录屏已开始：接下来做页面动作，结束时调用 ipsenav_record {action:"stop"} 落盘（到 maxMs 也会自动停）。',
+      }
+    }
+    if (action === 'stop') {
+      return request('record.stop', { path: args.path || mediaPath('recording', 'webm') })
+    }
+    if (action === 'status') return request('record.status')
+    throw Object.assign(new Error(`未知 action: ${action}（start / stop / status）`), { code: 'INVALID_ARGUMENT' })
+  }
+
   async function sessionAction(args = {}) {
     const action = args.action ?? 'status'
     if (action === 'open') {
@@ -360,6 +405,66 @@ function createRuntime() {
           },
         },
         execute: observe,
+        timeoutMs: CALL_TIMEOUT_MS,
+      }),
+
+      tool({
+        name: 'ipsenav_screenshot',
+        description:
+          'Capture the current page as a screenshot file; returns the path, format and pixel size. '
+          + 'Without options it captures the viewport; `fullPage` captures the whole document (very long pages are clamped); '
+          + '`selector` captures one element (scrolled into view); `clip` captures an exact document-coordinate box. '
+          + 'The image is written to disk rather than returned inline — link or read the file afterwards.',
+        parameters: {
+          type: 'object',
+          properties: {
+            path: {
+              type: 'string',
+              description: 'Absolute output path; default <temp>/ipsenav-dsh/shot-<timestamp>.png (or .jpg for jpeg).',
+            },
+            format: { type: 'string', enum: ['png', 'jpeg'], description: 'Image format; default png.' },
+            quality: { type: 'integer', description: 'JPEG quality 0-100; jpeg only.' },
+            fullPage: { type: 'boolean', description: 'Capture the whole document instead of the viewport.' },
+            selector: { type: 'string', description: 'CSS selector of one element to capture.' },
+            clip: {
+              type: 'array',
+              items: { type: 'number' },
+              description: '[x, y, width, height] in document CSS pixels.',
+            },
+            scale: { type: 'number', description: 'Pixel scale for selector / clip / fullPage; default 1.' },
+          },
+        },
+        execute: screenshot,
+        timeoutMs: CALL_TIMEOUT_MS,
+      }),
+
+      tool({
+        name: 'ipsenav_record',
+        description:
+          'Record the page as a .webm video. `start` begins a recording (default 10 fps; auto-stops at maxMs); '
+          + 'run page actions while it records; `stop` finishes the file and returns path, duration, pixel size and frame count; '
+          + '`status` reports the running recording. Encoding happens in a separate offscreen window of the same browser, '
+          + 'so no extra tab appears and the recorded page keeps focus.',
+        parameters: {
+          type: 'object',
+          required: ['action'],
+          properties: {
+            action: {
+              type: 'string',
+              enum: ['start', 'stop', 'status'],
+              description: 'begin a recording, finish it, or read its state.',
+            },
+            path: {
+              type: 'string',
+              description: 'stop: absolute output path; default <temp>/ipsenav-dsh/recording-<timestamp>.webm.',
+            },
+            fps: { type: 'integer', description: 'start: frames per second 1-30; default 10.' },
+            quality: { type: 'integer', description: 'start: JPEG quality of captured frames 1-100; default 60.' },
+            bitrate: { type: 'integer', description: 'start: bitrate in bit/s 200000-20000000; default 2500000.' },
+            maxMs: { type: 'integer', description: 'start: auto-stop after this many ms; default 120000, max 600000.' },
+          },
+        },
+        execute: record,
         timeoutMs: CALL_TIMEOUT_MS,
       }),
 

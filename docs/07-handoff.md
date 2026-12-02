@@ -6,7 +6,9 @@
 
 **Ipsenav：给 LLM 的人类等价浏览器 I/O 层。**
 
-当前状态：**MVP 可运行（v0.17.0，零依赖）**。`src/` 是可执行实现，`docs/` 仍在描述长期方向；两者不一致时，先看 [mvp.md](mvp.md) 的实测，再谈设计。
+当前状态：**MVP 可运行（v0.19.0，零依赖）**。`src/` 是可执行实现，`docs/` 仍在描述长期方向；两者不一致时，先看 [mvp.md](mvp.md) 的实测，再谈设计。
+
+> v0.19.0：**截图与录屏**——`screenshot` 补 `selector` / `clip` / `scale` / `jpeg`，`fullPage` 改按布局尺寸裁（超 16384px 单边或 64M 像素截断并标 `clamped`），尺寸由图片头回填；新增 `record.start/stop/status`：CDP screencast 取帧 → 同一个浏览器的**离屏窗口**里 WebCodecs(VP8) 编码 → 自写 WebM 封装（`Duration`/`Cues`，时长正确、能拖进度条）。插件到 **0.5.0 / 8 个工具**（+`ipsenav_screenshot` / `ipsenav_record`）；录屏不新增可见标签、不抢焦点、不需要 ffmpeg。为什么不用 MediaRecorder、后台标签为什么不出块、首个编码器 4.6s → 软件编码 16ms，见 D33。测试 **183 项**（181 过 + 2 跳过）。
 
 > v0.17.0：**内置登录窗口 + 旧名清理**——`ipsenav login --profile <name> --browser` 打开一个我们自己的可见临时浏览器（`profiles/temp/run-*`，关闭即删），用户在里面登录后回车，CDP 读 cookie 写进持久 profile；RPC `login.begin/commit/cancel` 供宿主做"登录按钮 + 完成按钮"。只复制 cookie，不保存用户名/密码、不复制历史；session cookie 导入时改成 30 天过期（否则关浏览器就丢）。扩展导出入口（D27）不变。同时 D23 旧名兼容层按计划移除：旧 env 前缀 / 旧 bin / 旧类名 / 旧状态目录 / 旧锁都不再识别，运行时旧名 0 处。测试 **173 项**（新增 4 项 login-browser，identity 8→4）。见 D28。
 
@@ -53,9 +55,9 @@ README.md
 |---|---|
 | P0 验证 | 部分：V2（观察预算）有实测；V3 已完整审计（输入层 0 告警，v0.7 隔离桌面把环境类也清零，结论：不需要 T1，见 [08-fingerprint.md](08-fingerprint.md)）；V1/V4/V5 未跑（需要 Linux 环境） |
 | P1 最小闭环 | 完成（Windows 路线）：固定版本 Chromium 可自下载安装，默认在隔离桌面上有头启动，CDP 链路已通；Xvfb + XTest 未做 |
-| P2 契约实现 | 基本完成：`act`/`observe`/`extract`/`state` + 增量、遮挡、多标签、对话框、上传下载、历史、视口、拖拽（指针式 + HTML5 投放）、iframe、视觉层 L1/L2、事件订阅、目标解析与高阶工具、开发者脚本、扩展加载、**观察 v2（outline/focus/cursor）与 OCR**、**LLM brief（自由文本）**、**持久 profile（v0.12）**、**崩溃自愈（v0.13）**、**extract 与 compact（v0.15）**、**登录态导入（v0.16）**、**内置登录窗口（v0.17）**；L3 帧流未做 |
+| P2 契约实现 | 基本完成：`act`/`observe`/`extract`/`state` + 增量、遮挡、多标签、对话框、上传下载、历史、视口、拖拽（指针式 + HTML5 投放）、iframe、视觉层 L1/L2、事件订阅、目标解析与高阶工具、开发者脚本、扩展加载、**观察 v2（outline/focus/cursor）与 OCR**、**LLM brief（自由文本）**、**持久 profile（v0.12）**、**崩溃自愈（v0.13）**、**extract 与 compact（v0.15）**、**登录态导入（v0.16）**、**内置登录窗口（v0.17）**、**截图与录屏（v0.19）**；L3 实时帧流未做 |
 | P3 拟人层 | 部分：轨迹与时序已可量化，滚动惯性已做；v0.8 补齐键盘/IME/指针细节；v0.15 补了过冲/修正与非均匀步进（`dt` 离散度 0.55）；**真人对照基线仍未采集**（`trace-report.js --human 20`） |
-| P4 宿主集成 | **第一版 Host-only 插件已落地**：`dsh/ipsenav-browser/`（`@local/ipsenav-browser` v0.1.0，6 个 `ipsenav_*` 工具），已装进 profile；`state`/`observe`/`act`/`extract`/`session` 与真实站点（42ans.com）登录态转移均实测通过；Client UI / 登录按钮未做 |
+| P4 宿主集成 | **Host-only 插件已落地**：`dsh/ipsenav-browser/`（`@local/ipsenav-browser` v0.5.0，**8 个** `ipsenav_*` 工具：state / observe / screenshot / record / act / extract / session / login），已装进 profile；`state`/`observe`/`act`/`extract`/`session` 与真实站点（42ans.com）登录态转移均实测通过；截图/录屏已实测（D33）；Client UI / 登录按钮未做 |
 | P5 人头通道 | 未开始（隔离桌面已具备"切到 visible 就能接管"的基础） |
 
 实现与实测见 [mvp.md](mvp.md)；痕迹体检见 [mvp.md](mvp.md) 第 6 节。
@@ -67,6 +69,8 @@ README.md
 > **2026-12-01：插件第一版已落地并装上**（`dsh/ipsenav-browser/`，Host-only，6 个工具）。实测：`state` / `observe` / `act` / `extract` / `session` / `login begin→commit→cancel`；真实站点登录态转移已跑通（www.42ans.com：导入 2 条 cookie，新会话即为登录态）；CfT 测试版横幅已用 `--disable-infobars` 关掉（D29）；登录页跑在无痕 OTR 上下文（D30；`--incognito` 开关对新建 target 无效）。**弹可见窗口必须先得到用户明确同意**——验证时未经提醒弹过一次，用户明确要求不要再打扰。
 >
 > **2026-12-02：内嵌登录视图已撤回**（D32，插件 0.4.0）。D31 的帧 + 输入转发链路（`src/login-viewer.js`、插件 `viewer.js`/`client.js`、`login.view`/`login.input`/`login.navigate`、`IPSENAV_VIEWER_*`、`test/login-viewer.test.js`）全部删除；`login.begin` 只回 `surface:"window"`，登录就是 v0.17 的**可见**无痕窗口。撤回理由见 D32：**登录态归属**（WebUI 里 iframe 原生渲染 = 登录态在用户浏览器，插件两侧都读不到；磁盘 cookie 库被 App-Bound 挡住）、**站点拒绝被嵌入**（实测 `x-frame-options: DENY`；通用工具不能按站点写改写代理）、以及帧链路的维护面（`login.view` 单帧 42.1ms、5–8fps、IME 与坐标全要自己背）。插件回到纯 Host 半边。
+>
+> **2026-12-02：截图 + 录屏已落地**（D33，插件 **0.5.0**，工具 **8 个**）。`ipsenav_screenshot` 落盘整页/元素/裁剪截图并回路径与像素尺寸；`ipsenav_record` 录 `.webm`（screencast 取帧 → 同浏览器离屏窗口里 WebCodecs VP8 编码 → `src/webm.js` 自封容器，带 `Duration`/`Cues`，能拖进度条）。不要退回 MediaRecorder（无 Duration）、也不要把编码器塞进后台标签（只排队不出块）或被录页面（污染主世界、导航即失效）。默认落盘目录 `<临时目录>/ipsenav-dsh`，可用 `IPSENAV_DSH_MEDIA_DIR` 覆盖。
 
 **v0.17 之后，优先级仍是"验收"而不是"再加原语"：** 拟人、抽取、凭据、登录态（两种入口）已落地，但 01-goal 的验收基准（恐龙 30 秒 + 与人类不可区分）一次都没跑过。登录态只是让"真实站点验收"这条路更容易走（不用每次手登），不改变验收次序。下一步：
 

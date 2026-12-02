@@ -27,6 +27,8 @@ export async function getState(session) {
       totalBytes: d.totalBytes,
     })),
     permissions: [],
+    /** 录屏状态（v0.19）：不在录屏时只有 {recording:false}。 */
+    recording: session.recordStatus(),
     console: session.consoleLogs.slice(-20),
     errors: (session.pageErrors ?? []).slice(-10),
   };
@@ -38,7 +40,7 @@ async function listTabs(session) {
     if (!response.ok) return [];
     const targets = await response.json();
     return targets
-      .filter((target) => target.type === 'page')
+      .filter((target) => target.type === 'page' && target.id !== session.recorderTargetId)
       .map((target) => ({ targetId: target.id, title: target.title, url: target.url, active: target.id === session.targetId }));
   } catch {
     return [];

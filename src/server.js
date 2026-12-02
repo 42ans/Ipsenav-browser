@@ -11,6 +11,7 @@ import { listProfiles, normalizeProfileName, removeProfile } from './profile.js'
 import { listSecrets, removeSecret, setSecret } from './vault.js';
 import { importLoginState, parseLoginExport } from './login-state.js';
 import { captureLoginCookies, openLoginBrowser } from './login-browser.js';
+import { imageMime, imageSize } from './image.js';
 
 const PROTOCOL_VERSION = 1;
 const MAX_SESSIONS = 4;
@@ -40,7 +41,7 @@ export async function serve({ input = process.stdin, output = process.stdout } =
   const handlers = {
     'protocol/version': async () => ({
       protocolVersion: PROTOCOL_VERSION,
-      capabilities: ['act', 'observe', 'extract', 'state', 'screenshot', 'events', 'recover', 'login'],
+      capabilities: ['act', 'observe', 'extract', 'state', 'screenshot', 'record', 'events', 'recover', 'login'],
     }),
 
     /** 宿主退出前的收尾：关掉所有会话，避免留下孤儿浏览器。 */
@@ -326,26 +327,73 @@ export async function serve({ input = process.stdin, output = process.stdout } =
     screenshot: async (params = {}) => {
       const session = requireSession(sessions, params.sessionId);
       await session.ensureAlive();
-      const buffer = await session.screenshot({
+      const captured = await session.capture({
         format: params.format ?? 'png',
         quality: params.quality,
         fullPage: params.fullPage ?? false,
         clip: params.clip,
+        selector: params.selector,
+        scale: params.scale,
       });
+      const format = params.format ?? 'png';
+      const size = imageSize(captured.buffer);
+      const page = await session.eval('({ url: location.href, title: document.title })').catch(() => null);
       const result = {
-        format: params.format ?? 'png',
-        bytes: buffer.length,
-        base64: buffer.toString('base64'),
+        format,
+        mimeType: imageMime(format),
+        bytes: captured.buffer.length,
+        width: size?.width ?? null,
+        height: size?.height ?? null,
+        page,
+        base64: captured.buffer.toString('base64'),
       };
+      if (captured.clip) result.clip = captured.clip;
+      if (captured.clamped) {
+        result.clamped = true;
+        result.contentSize = captured.contentSize;
+      }
       if (params.saveTo) {
         const { writeFile, mkdir } = await import('node:fs/promises');
         const { dirname } = await import('node:path');
         await mkdir(dirname(params.saveTo), { recursive: true });
-        await writeFile(params.saveTo, buffer);
+        await writeFile(params.saveTo, captured.buffer);
         result.path = params.saveTo;
         delete result.base64;
       }
       return result;
+    },
+
+    /**
+     * 录屏（v0.19）：start 之后浏览器里开一个离屏窗口做 WebCodecs 编码，
+     * 画面来自 CDP screencast；stop 时把分块封成 .webm 写到 path。
+     */
+    'record.start': async (params = {}) => {
+      const session = requireSession(sessions, params.sessionId);
+      return session.recordStart({
+        fps: params.fps,
+        quality: params.quality,
+        bitrate: params.bitrate,
+        maxMs: params.maxMs,
+      });
+    },
+
+    'record.status': async (params = {}) => {
+      const session = requireSession(sessions, params.sessionId);
+      return session.recordStatus();
+    },
+
+    'record.stop': async (params = {}) => {
+      const session = requireSession(sessions, params.sessionId);
+      if (!params.path) {
+        throw new IpsenavError(Codes.INVALID_ARGUMENT, 'record.stop 需要 path：录屏结果就是一个文件');
+      }
+      const result = await session.recordStop();
+      const { writeFile, mkdir } = await import('node:fs/promises');
+      const { dirname } = await import('node:path');
+      await mkdir(dirname(params.path), { recursive: true });
+      await writeFile(params.path, result.buffer);
+      const { buffer, ...meta } = result;
+      return { ...meta, path: params.path };
     },
   };
 

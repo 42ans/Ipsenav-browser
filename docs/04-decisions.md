@@ -286,6 +286,20 @@
 - **验证**：全量测试通过（原 `login-viewer` 2 项随之删除）；`login.begin` 返回 `surface:"window"`；可见窗口里登录 → `commit` 复制 cookie 的链路未改动（v0.17 已测）。
 - **状态**：已定（2026-12-02，插件 0.4.0）。
 
+### D33 · 截图与录屏：截图落盘；录屏用 WebCodecs 编码 + 自写 WebM 封装
+
+- **决策**：新增两个能力（v0.19，插件 0.5.0）。截图：`screenshot` 增加 `selector` / `clip` / `scale` / `jpeg`，`fullPage` 改为按 `Page.getLayoutMetrics` 的文档尺寸裁（原来是 `captureBeyondViewport` 不带 clip）；尺寸由图片头解析（`src/image.js`）。录屏：`record.start/stop/status`，帧源是 CDP screencast，编码用 Chrome 的 **WebCodecs `VideoEncoder`（VP8，`prefer-software` + `realtime`）**，跑在同一个浏览器里一个**移出屏幕的后台窗口**中；编码块经 `Runtime.addBinding` 实时推回 Node，stop 时由 `src/webm.js` 自己封 WebM（带 `Duration` 与 `Cues`）。
+- **为什么不用 MediaRecorder（实测，系统 Chrome 158.0.8127.37）**：它产出的 WebM 是流式的——Chrome 读出来 `duration = Infinity`、没有 `loadedmetadata`（`video.duration` 是 `null`/`∞`）、`seekable` 为空，播放器显示不出时长、拖不动进度。而且**后台标签里的 MediaRecorder 一个字节都不出**（2.2s 里 `ondataavailable` 0 次），只能靠"再开一个可见窗口"喂。
+- **为什么不用后台标签 + WebCodecs（实测）**：后台标签里 `VideoEncoder` 不报错、`encodeQueueSize` 一直涨，但**不出块**（30 帧推完 `chunks = 0`），直到 `flush()` 才一次性吐出来；对实时录屏等于不可用。
+- **为什么是"离屏的后台窗口"**：`Target.createTarget({newWindow:true, background:true})` 的窗口 `visibilityState` 是 `visible`、编码器实时出块（推 10fps，队列始终 0）；再把它挪到屏幕外（`Browser.setWindowBounds({left:-2400,top:-2400})`），编码照跑，但不挡页面、不进操作者视线。窗口用 `background:true` 创建，不抢被录页面的焦点；随后对主页面 `Page.bringToFront` 把焦点还回去，编码不受影响。
+- **为什么要预热**：Chrome 里**第一个** `VideoEncoder`（默认配置）要 ~4.6s 才吐出第一块——`flush()` 一次才把它踢起来（预热）。改成 `hardwareAcceleration: "prefer-software"` 后首次 `flush` 只要 14ms（`latencyMode:"realtime"` 单独用是 946ms，两个一起 16ms），所以固定用软件编码 + 实时延迟模式，预热缩到 ~63–74ms。
+- **为什么自己封 WebM**：WebCodecs 只给裸 VP8 帧，容器得自己写。`src/webm.js` 约 200 行：EBML header → Segment{Info(TimecodeScale/Duration), Tracks(V_VP8/PixelWidth/PixelHeight), Cluster*(按关键帧分簇), Cues}。Chrome 解码验证：时长 2.525s、1280×800、`seekable` 1 段、拖动到 1.2s 能拿到不同的一帧。
+- **实测**：headless 1100×780、10fps 录 2.5s → 22–23 帧、约 37–39KB、`dropped` 60+（screencast 实际 30+ fps，按 fps 上限丢掉多余的）、预热 63–74ms；录制 1.6s 的用例从 `start` 到 `stop` 端到端约 1.8s。编码块平均 ~1–2KB、关键帧 ~10–14KB（每 2s 一个）。
+- **边界**：帧源是页面重绘（页面静止时录出来就是静止画面）；录屏窗口不出现在 `state.tabs` / `tab.list` 里；`maxMs` 到点自动停、数据留在会话里等 `stop` 落盘；`visible` 模式下录屏期间会短暂多一个离屏窗口（在操作者桌面上不可见，但任务栏可能有一项）；不录声音；`file://` 的 recorder 页是本机 fixture，不联网。
+- **未采用**：MediaRecorder（没时长、后台不出数据）；后台标签 + WebCodecs（不出块）；页面内注入编码器（污染被录页面的主世界、导航即失效，与 `docs/08-fingerprint.md` 的保真目标冲突）；MJPEG AVI（零依赖、但浏览器放不了、体积大）；ffmpeg（外部二进制依赖，违背零依赖）；APNG（浏览器能放但没有音轨/进度条，仍不是视频）。
+- **验证**：`test/media.test.js` 7 项——视口/整页/元素/裁剪截图与尺寸自洽、未知选择器 `TARGET_NOT_FOUND`、坏 clip `INVALID_ARGUMENT`、录一段后 Chrome 自己解码并拖动两个时间点比对画面、非录制状态 `stop` 与重复 `start` 报错；全量测试数见 [mvp.md](mvp.md)。
+- **状态**：已定（2026-12-02，插件 0.5.0）。
+
 ---
 
 ## 已否决

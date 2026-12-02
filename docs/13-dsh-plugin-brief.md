@@ -3,6 +3,8 @@
 > **写于 2026-12-01 19:55（上下文压缩前存档）。** 压缩后直接从本文开始做，不要再重开"用哪种登录方式 / 工具几个 / 插件还是 MCP"这些讨论。
 >
 > 一句话：把 Ipsenav 包成 **DSH Host 插件**，用 6 个 `ipsenav_*` 工具通过 `ipsenav serve` 的 stdio JSON-RPC 驱动；第一版**不做** Client UI，登录用工具分三步完成（begin → 用户登录 → commit）。
+>
+> **2026-12-02 更新（插件 0.5.0）**：工具已到 **8 个**——新增 `ipsenav_screenshot`（视口/整页/元素/裁剪，落盘回路径）与 `ipsenav_record`（`start`/`stop`/`status`，录成带正确时长的 `.webm`）。录屏在同一个浏览器的**离屏窗口**里用 WebCodecs 编码，不新增可见标签、不抢焦点；实现与实测见 D33 和 [03-contract.md](03-contract.md) 的「截图与录屏（v0.19）」。登录链路（D32 的可见无痕窗口）未改动。
 
 ## 1. 当前状态（2026-12-01，已复验）
 
@@ -50,7 +52,7 @@
 | 决定 | 默认 | 理由 |
 |---|---|---|
 | 插件形态 | **Host-only bundle**（无 Client UI、无面板按钮） | 最小可用；UI 放第二版 |
-| 工具 | 6 个：`ipsenav_observe` / `ipsenav_act` / `ipsenav_extract` / `ipsenav_state` / `ipsenav_session` / `ipsenav_login` | 覆盖"看 / 动 / 抽 / 状态 / 会话 / 登录" |
+| 工具 | 6 个：`ipsenav_observe` / `ipsenav_act` / `ipsenav_extract` / `ipsenav_state` / `ipsenav_session` / `ipsenav_login`（v0.19 起 8 个，补 `ipsenav_screenshot` / `ipsenav_record`） | 覆盖"看 / 动 / 抽 / 状态 / 会话 / 登录 / 截图 / 录屏" |
 | 工具前缀 | `ipsenav_` | 避免和其他插件的 `browser_*` 撞名 |
 | 会话 | 插件进程内**一个** session，首次调用惰性 `session.open`；`ipsenav_session` 可 open/close/status | 简单；多 agent 并发留到下一版 |
 | profile | 默认 `work`；环境变量 `IPSENAV_DSH_PROFILE` 可覆盖；`ipsenav_session({action:"open", profile})` 可换 | 登录态要跨会话，一次性 profile 没意义 |
@@ -159,6 +161,8 @@ dsh/ipsenav-browser/
 | 工具 | 参数（简化） | 映射到 RPC | 说明 |
 |---|---|---|---|
 | `ipsenav_observe` | `level?`（outline/compact/focus/cursor/semantic）、`focus?`、`task?`、`limit?`、`offset?`、`depth?` | `observe {sessionId, ...}` | 默认 outline；结果原样返回 |
+| `ipsenav_screenshot` | `path?`、`format?`（png/jpeg）、`quality?`、`fullPage?`、`selector?`、`clip?`、`scale?` | `screenshot {sessionId, saveTo, ...}` | 落盘后回路径 + 像素尺寸；默认路径 `<临时目录>/ipsenav-dsh/shot-*.png` |
+| `ipsenav_record` | `action`（start/stop/status）、`path?`、`fps?`、`quality?`、`bitrate?`、`maxMs?` | `record.start/stop/status` | `stop` 必须写文件；默认 `<临时目录>/ipsenav-dsh/recording-*.webm` |
 | `ipsenav_act` | `steps`（array, required, `items:{type:'json'}`）、`stopOnError?`、`seed?` | `act {sessionId, steps, stopOnError, seed}` | `timeoutMs: 180000`；不要自动重试 |
 | `ipsenav_extract` | `mode`（fields/table/links/text）、`spec`（object/json）或平铺参数 | `extract {sessionId, ...}` | 确定性抽取 |
 | `ipsenav_state` | — | `state {sessionId}` | URL/标签/加载/错误 |
@@ -257,4 +261,20 @@ dsh/ipsenav-browser/
 2. 多会话 / 多 profile 并发；
 3. 更多站点验收：42ans.com 已通过（cookie 足够）；补几个纯 JWT / localStorage 登录的站点，确认"只复制 cookie"的边界并如实告诉用户；
 4. 可选：把 `defineTool` 依赖换成在 profile 里声明 `peerDependencies` 后做 schema 编译期校验（当前手写 schema 已够用）。
+
+## 12. 实施记录（2026-12-02：截图 + 录屏，插件 0.5.0）
+
+| 项 | 结果 |
+|---|---|
+| 工具面 | 8 个 `ipsenav_*`；新增 `ipsenav_screenshot`、`ipsenav_record`，描述与参数见上文第 6 节 |
+| 截图 | RPC `screenshot` 新增 `selector` / `clip` / `scale` / `jpeg`；`fullPage` 改按 `Page.getLayoutMetrics` 的文档尺寸裁；`width/height` 由 PNG IHDR / JPEG SOFn 解析（`src/image.js`） |
+| 录屏 | RPC `record.start/stop/status`；`src/record.js`（screencast + WebCodecs VP8 + `Runtime.addBinding` 回传编码块）+ `src/webm.js`（自写 EBML/WebM，带 `Duration`/`Cues`） |
+| 文件 | `fixtures/recorder.html`（file:// 安全上下文里的编码页）；测试 `test/media.test.js` 7 项 |
+| 实测（headless 1100×780，10fps） | 录 2.5s → 22–23 帧、37–39KB；预热 63–74ms；Chrome 回读 `duration 2.525s`、`1280×800`、`seekable 1`，拖到 1.2s 画面不同 |
+| 为什么不走 MediaRecorder | 流式 WebM 没有 Duration（`∞`、拖不动）；后台标签里一个字节都不出（实测 2.2s 0 次 `ondataavailable`）；细节见 D33 |
+| 编码器位置 | 同一个浏览器里 `Target.createTarget({newWindow:true, background:true})` 的**离屏后台窗口**（挪到 −2400,−2400）：`visibilityState` 是 `visible`、队列恒为 0；后台**标签**里编码器只排队不出块（30 帧推完 `chunks=0`） |
+| 预热 | 默认配置首个 `VideoEncoder` 要 ~4.6s 才出第一块；`hardwareAcceleration:"prefer-software"` + `latencyMode:"realtime"` 后 16ms，实测预热 63–74ms |
+| 焦点 | 录屏窗口用 `background:true` 创建，不抢焦点；随后 `Page.bringToFront` 把被录页面拿回前台，编码不受影响；录屏窗口不出现在 `state.tabs` / `tab.list` |
+| 环境变量 | `IPSENAV_DSH_MEDIA_DIR` 可改截图/录屏默认目录（默认 `<临时目录>/ipsenav-dsh`） |
+| 版本 | 插件 `0.5.0`、核心 `0.19.0`；全量测试 **183 项**（181 过 + 2 跳过） |
 
