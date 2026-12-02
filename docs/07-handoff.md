@@ -64,7 +64,9 @@ README.md
 
 > **2026-12-01 所有者调整了顺序：先搭 DSH 插件第一版**（见 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md)）；真人基线与游戏验收顺延到插件之后，仍然一次都没跑。
 >
-> **2026-12-01：插件第一版已落地并装上**（`dsh/ipsenav-browser/`，Host-only，6 个工具）。实测：`state` / `observe` / `act`（导航 + 填表 + 提交）/ `extract` / `session` / `login begin→commit→cancel`；**真实站点登录态转移已跑通**（www.42ans.com：导入 2 条 cookie，新会话即为登录态）。登录窗口的 CfT "测试版"横幅已用 `--disable-infobars` 关掉（D29；注意改核心后旧 `serve` 子进程不会自动换模块，要重装插件）；登录窗口的页面现在跑在 CDP 的**无痕（OTR）上下文**里，关闭销毁上下文并删临时目录（D30；`--incognito` 开关对新建 target 无效，实测关闭后 cookie 库仍有 1 行）。测试 **175 项全绿**（`--test-concurrency=4`，130s；默认并发同时起十几个 Chrome 会偶发 launch 超时）。**弹可见窗口必须先得到用户明确同意**——验证时未经提醒弹过一次，用户明确要求不要再打扰。
+> **2026-12-01：插件第一版已落地并装上**（`dsh/ipsenav-browser/`，Host-only，6 个工具）。实测：`state` / `observe` / `act` / `extract` / `session` / `login begin→commit→cancel`；真实站点登录态转移已跑通（www.42ans.com：导入 2 条 cookie，新会话即为登录态）；CfT 测试版横幅已用 `--disable-infobars` 关掉（D29）；登录页跑在无痕 OTR 上下文（D30；`--incognito` 开关对新建 target 无效）。**弹可见窗口必须先得到用户明确同意**——验证时未经提醒弹过一次，用户明确要求不要再打扰。
+>
+> **2026-12-02：登录窗口已嵌进 DSH Web UI**（v0.18，D31）。插件 Host 半边在 127.0.0.1:18321 起 viewer，`login.view`/`login.input`/`login.navigate` 负责帧与输入；Client 半边（`client.js`）在 `shell.overlay` 里轮询 `/active` 并浮 iframe 面板。登录窗口因此跑在**隔离桌面**（不可见 OS 窗口），不再弹窗；`surface:"window"` 只在 viewer 起不来时出现。密码按键会经过 Host 进程（不落盘、不打印），文档已写明信任边界。刷新 DSH 页面后才会加载新的 Client 代码。**测试现状（2026-12-02，存档）**：无 pinned 运行时下 175 过 + 2 跳过（扩展加载需要 pinned CfT，标准 Chrome 137+ 禁 `--load-extension`）；`login-viewer` 在满并发下曾被慢启动拖挂，已把输入重试窗口放宽到 8s，**全量重跑待做**；面板渲染待用户刷新后肉眼确认。
 
 **v0.17 之后，优先级仍是"验收"而不是"再加原语"：** 拟人、抽取、凭据、登录态（两种入口）已落地，但 01-goal 的验收基准（恐龙 30 秒 + 与人类不可区分）一次都没跑过。登录态只是让"真实站点验收"这条路更容易走（不用每次手登），不改变验收次序。下一步：
 

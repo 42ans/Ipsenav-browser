@@ -262,6 +262,19 @@
 - **验证**：`test/login-browser.test.js` 新增用例——无痕窗口里读得到 2 条 cookie、`browserContextId` 非空、关闭后目录删除且 id 清空；同一 profile 用无痕写入**持久** cookie 后重开普通会话读不到（对照组：普通会话写入后重开读得到）。全量测试见 [mvp.md](mvp.md)。
 - **状态**：已定（v0.17.0 之后，2026-12-01）。
 
+### D31 · 登录窗口嵌进 DSH Web UI：帧 + 输入转发
+
+- **决策**：登录窗口默认不再弹 OS 窗口。`Session` 用**隔离桌面**（不可见、有头、真实渲染）跑无痕页面（D30 的 OTR 上下文）；`src/login-viewer.js` 提供 `login.view`（`Page.captureScreenshot` 读一帧）与 `login.input`（鼠标/控制键/文本经 `Input.dispatchMouseEvent` / `dispatchKeyEvent` / `insertText` 转发）、`login.navigate`（地址栏，只允许 http(s)）。插件 Host 半边起一个**只监听 127.0.0.1** 的小 HTTP 服务（默认端口 18321，`IPSENAV_VIEWER_PORT` 可改，`IPSENAV_VIEWER_ORIGIN` 限定调用方 origin），把帧和输入接起来；Client 半边（`client.js`）在 `shell.overlay` 里轮询 `/active`，有待登录窗口时浮一个 iframe 面板。CLI 的 `login --browser` 仍走可见窗口，行为不变。
+- **理由**：用户要求"把给用户转移登录态的浏览器内嵌到 DSH Web UI"。DSH 本身是 Web 应用，用户已经在这里工作；把登录页面的帧送进 DSH、把页面里的输入转发回去，是唯一既能保留"我们自己的浏览器、自己的 cookie"、又不弹窗的形态。
+- **为什么不用 `@deepseek-ai/dsh-client-ui-sidebar-browser` 的 iframe**：它是把 URL 交给**用户自己的浏览器**加载（Web 用 iframe，Desktop 用 `<webview>`）。cookie 会落在用户的浏览器里，我们读不到；用它做"登录态复制"是南辕北辙。但它证明了"sidebar 里放浏览器页面"这件事本身可行，也提供了 tab API 参考（`ctx.sidebarRight.openTab('browser', {params:{url}})`）。
+- **为什么不用 headless**：headless 也能喂帧，但页面拿到的是无头环境（UA 含 HeadlessChrome、`screen`/窗口特征不同），登录站点可能因此拒绝或走不同的风控分支；隔离桌面是真实有头环境，帧与真实窗口一致，且用户看不到。headless 仍保留给自动化测试。
+- **实测（2026-12-02，系统 Chrome 158.0.8127.37；pinned 运行时已删，走兜底）**：`login.begin` 返回 `mode: "isolated"`、`incognito: true`、`surface: "embedded"`、`viewerUrl: http://127.0.0.1:18321/view?token=…`、`desktop: ipsenav-…`；`/view` 8237 字节 HTML（含 canvas）；`/frame` 返回 JPEG（base64 42788 字节，视口 1100×780，标题正确）；`/input` 转发文本返回 `{applied:1}`；无 token 访问 `/frame` 得 403；`/cancel` 后 `/active` 立即 `{active:false}`。
+- **信任边界（必须说清）**：走面板时，密码按键会经过 DSH Host 进程内存（帧编码、输入转发都在这里），而真实 OS 窗口里密码只进 Chrome。输入不落盘、不打印、不进日志；viewer 只绑回环、每次登录一个随机 token、跨域只允许配置的 DSH origin（默认 `http://127.0.0.1:2026`）。是否用这条通道由用户决定——CLI 可见窗口仍是完全等价的替代。
+- **边界**：帧是 ~5–8fps 的 JPEG 快照轮询，不是视频流；动画/滚动会疏；文本用 `insertText`，控制键用真实按键，**IME 组字不支持**（中文建议粘贴或先在地址栏导航）；HTTPS 部署的 DSH 页面会把 http 的 viewer 当混合内容拦截，这种情况下退回可见窗口。
+- **未采用**：把 viewer 页面挂到 DSH 的 `ctx.webServer` 路由（能省一个端口，但要多处理整站鉴权与 SPA fallback 的边界；本机回环 + token 已足够，且失败时不影响主应用）；纯 WebSocket 推帧（要多写握手与背压，5fps 的轮询已够登录）。
+- **验证**：`test/login-viewer.test.js`（鼠标/按键映射单测 + RPC 全链路：读帧 → 点输入框 → 转发文本 → 页面 title 反映输入 → 导航 → 非法 URL/空 events 拒绝 → 取消）；HTTP 端点见上面的实测记录；面板渲染需要用户刷新 DSH 页面后肉眼确认（Client 半边是 iframe，不进入模型会话）。
+- **状态**：已定（v0.18，2026-12-02）。
+
 ---
 
 ## 已否决
