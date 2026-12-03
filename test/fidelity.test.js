@@ -4,10 +4,12 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Session } from '../src/session.js';
 import { FIXTURES_DIR } from '../src/paths.js';
+import { listenSafe } from '../test-support/listen.js';
 
 const url = (name) => pathToFileURL(path.join(FIXTURES_DIR, name)).href;
 
@@ -191,4 +193,51 @@ test('错误：找不到目标 / 未知 frame', async () => {
   const frame = await session.act([{ op: 'frame.select', frameId: 'nope' }]);
   assert.equal(frame.ok, false);
   assert.equal(frame.error.code, 'INVALID_ARGUMENT');
+
+  const xy = await session.act([{ op: 'click', x: 10, y: 20 }]);
+  assert.equal(xy.ok, false);
+  assert.equal(xy.error.code, 'INVALID_ARGUMENT');
+  assert.match(xy.error.message, /point:\[x,y\]/);
+});
+
+test('跨域 iframe：observe 看不到、frame.list 只有探针、point 兜底可点', async () => {
+  const server = http.createServer((request, response) => {
+    response.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (request.url === '/child') {
+      response.end(`<!doctype html><html><body style="margin:0">
+        <button id="b" style="width:200px;height:60px;margin:20px">验证</button>
+        <script>document.getElementById('b').addEventListener('click', () => parent.postMessage('clicked', '*'));</script>
+      </body></html>`);
+      return;
+    }
+    const port = server.address().port;
+    response.end(`<!doctype html><html><body style="margin:0">
+      <iframe src="http://localhost:${port}/child" style="position:absolute;left:100px;top:100px;width:300px;height:120px;border:0"></iframe>
+      <script>addEventListener('message', (event) => { window.__childClicked = event.data; });</script>
+    </body></html>`);
+  });
+
+  const port = await listenSafe(server);
+  try {
+    await session.navigate(`http://127.0.0.1:${port}/`);
+    const outline = await session.observe({ level: 'outline' });
+    assert.equal(outline.outline.counts.interactive, 0);
+    assert.match(outline.hint, /point/);
+
+    const compact = await session.observe({ level: 'compact' });
+    assert.equal(compact.page.interactive, 0, JSON.stringify(compact.page));
+    assert.match(compact.hint, /point/);
+
+    const list = await session.act([{ op: 'frame.list' }]);
+    assert.equal(list.ok, true);
+    assert.equal(list.steps[0].frames.length, 1, '跨域 iframe 不应出现在顶层 frame 列表里');
+    assert.match(list.steps[0].hint, /iframe/);
+
+    const click = await session.act([{ op: 'click', point: [250, 150] }]);
+    assert.equal(click.ok, true);
+    assert.equal(await session.eval('window.__childClicked ?? null'), 'clicked');
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

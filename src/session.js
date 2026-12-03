@@ -1226,6 +1226,9 @@ export class Session {
       return { x, y, box: null };
     }
 
+    if (Number.isFinite(step.x) && Number.isFinite(step.y)) {
+      throw new IpsenavError(Codes.INVALID_ARGUMENT, '坐标点击请写成 point:[x,y]（不是 x/y）');
+    }
     throw new IpsenavError(Codes.INVALID_ARGUMENT, '需要 ref 或 point');
   }
 

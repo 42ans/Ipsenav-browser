@@ -353,7 +353,12 @@ export async function resolveTarget(session, spec = {}) {
   else if (spec.selector) found = await resolveSelector(session, spec.selector, frameId);
   else if (spec.role || spec.name) found = await resolveAx(session, spec, frameId, spec.strict ?? false);
   else if (spec.text) found = await resolveText(session, spec.text, frameId);
-  else throw new IpsenavError(Codes.INVALID_ARGUMENT, '需要 ref / selector / role+name / text / point');
+  else if (Number.isFinite(spec.x) && Number.isFinite(spec.y)) {
+    throw new IpsenavError(
+      Codes.INVALID_ARGUMENT,
+      '坐标点击请写成 point:[x,y]（不是 x/y）；或改用 ref / selector / role+name / text',
+    );
+  } else throw new IpsenavError(Codes.INVALID_ARGUMENT, '需要 ref / selector / role+name / text / point');
 
   // iframe 路径已经返回顶层视口坐标与命中信息，不再走顶层 DOM 的盒模型。
   if (Number.isFinite(found.x) && Array.isArray(found.box)) {

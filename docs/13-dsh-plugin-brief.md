@@ -4,6 +4,8 @@
 >
 > 一句话：把 Ipsenav 包成 **DSH Host 插件**，用 6 个 `ipsenav_*` 工具通过 `ipsenav serve` 的 stdio JSON-RPC 驱动；第一版**不做** Client UI，登录用工具分三步完成（begin → 用户登录 → commit）。
 >
+> **2026-12-03 更新（插件 0.8.1）**：把 `point:[x,y]` 写进手册第五级，并补跨域 iframe（OOPIF）的观察边界：`compact` 0 可交互、`focus` 零命中、`frame.list` 只剩 `about:blank` 探针时，结果直接提示"截图 + point"；`x`/`y` 坐标报错直接指向 `point:[x,y]`。实测与边界见第 16 节。
+>
 > **2026-12-02 更新（插件 0.8.0）**：给模型补"使用手册"与"检索优先"的引导——随包 skill `ipsenav-browser`（按需加载）、`observe` 的 `maxChars`、文本定位优先控件、`click`/`fill` 结果带下一步 `hint`。实测与边界见第 15 节。
 >
 > **2026-12-02 更新（插件 0.7.0）**：扩展 UI 可操作——核心 0.20.0 允许 `chrome-extension://` 作为 `navigate` / `tab.open` 目标、返回扩展 `pages`（popup/options/sidePanel），并在活动标签被外部关掉时自动切目标（不再卡会话）；插件新增 `ipsenav_extension {action:"popup"}`（打开真正的工具栏弹窗并切过去）；`ipsenav_act` 描述补上 `tab.list/open/switch/close` 与 `eval` 步骤。实测与边界见第 14 节。
@@ -322,3 +324,16 @@ dsh/ipsenav-browser/
 | 边界 | `focus` 没有 CSS selector 字段（要按选择器批量读用 `extract scope`/只读 `eval`）；自定义脚本只能 `act {op:"eval",world:"isolated"}` 且只读；文本定位仍是启发式，`hint` 是提示不是保证；`maxChars` 只裁 `page.nodes`，不裁 sections/OCR/brief；skill 注册失败会被捕获并记 stderr，工具仍可用 |
 | 测试 | `test/fidelity.test.js` 新增 2 项（文本优先控件、非交互提示）；`test/observe-focus.test.js` 新增 1 项（`maxChars` 截断）；`test/fidelity.test.js` 的 `text-target.html` fixture |
 | 版本 | 核心 `0.21.0`、插件 `0.8.0`；全量测试 **186 项**（184 过 + 2 跳过），55.0s |
+
+## 16. 实施记录（2026-12-03：point 第五级与跨域 iframe，核心 0.21.1 / 插件 0.8.1）
+
+| 项 | 结果 |
+|---|---|
+| 问题 | 测试 LLM 在 Turnstile 上遇到：`observe` 整页可交互节点为 0，`frame.list` 只有一个 `about:blank` 的 1×1 探针，按 ref/selector 走不通；改用 `{op:"click", point:[478,341]}` 后 25 个真实鼠标事件点中，token 也写进了隐藏字段。根因是 Turnstile 的组件在跨域 iframe（OOPIF）/封闭 shadow root 里，顶层 `observe` 和 `frame.list` 都看不到；手册漏了 `point` 这第五级 |
+| 手册 | 找控件顺序改为 ref → selector → role+name → text → `point:[x,y]`；新增"DOM 看不到的控件"小节：先 `frame.list`，只剩探针就截图量**顶层视口 CSS 像素**，再 `act point`；`thumb` 要除以 `image.scale`；坐标写成 `x`/`y` 会报 `INVALID_ARGUMENT` |
+| 工具描述 | `ipsenav_act` 补"最后手段 point，用于 closed shadow DOM / canvas / 跨域 iframe，不是 x/y"；`ipsenav_observe` 补"compact 0 可交互但画面有控件时截图 + point"；`ipsenav_screenshot` 补"量 point 坐标用，视口 1:1" |
+| 核心改动 | `observe({level:"compact"})` 在 0 可交互时带 point hint；`focus` 零命中且页面无可交互节点时也带；`frame.list` 在 DOM 有 iframe 但没有可用 frame（只剩 `about:blank` 探针）时带 hint；`targets.resolveTarget` / `session.resolvePoint` 对 `x`/`y` 报错直接指向 `point:[x,y]` |
+| 实测（Chrome 158.0.8127.37） | 跨域 iframe fixture（`127.0.0.1` 顶层 + `localhost` 子 frame）：compact `interactive:0`、`total:0`，hint 含 point；`frame.list` 只回顶层 1 个 frame，hint 含 iframe/point；`point:[250,150]` 点击 **29 个鼠标事件**，子 frame `postMessage` 回 `clicked`。错误用例 `{op:"click",x:10,y:20}` 报 `INVALID_ARGUMENT: 坐标点击请写成 point:[x,y]` |
+| 边界 | `point` 是坐标，布局变化就失效，不能写进固定脚本；`frame.list` 不列跨域 OOPIF；封闭 shadow root 的 AX 可见性因浏览器/组件而异，手册写"不保证"；截图量坐标默认视口 1:1，`thumb` 有缩放；`point` 仍走拟人轨迹和真实按下/抬起 |
+| 测试 | `test/fidelity.test.js` 新增 1 项跨域 iframe（compact/frame.list/point/postMessage），错误用例补 `x`/`y` 断言；任务级未新增 fixture |
+| 版本 | 核心 `0.21.1`、插件 `0.8.1`；全量测试 **187 项**（185 过 + 2 跳过），59.7s |

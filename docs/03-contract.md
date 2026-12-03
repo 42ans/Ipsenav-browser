@@ -143,11 +143,13 @@ observe({ level: "brief", task: "这个页面是做什么的？", mode: "auto" |
 | `{"selector": "#submit"}` | CSS 选择器（当前 frame 内） |
 | `{"role": "button", "name": "提交"}` | AX 角色 + 可读名（`strict: true` 时多匹配报 `TARGET_AMBIGUOUS`） |
 | `{"text": "登录"}` | 优先"包含该文本、可见、可交互"的控件（按钮/链接/输入框等）；没有控件才退回最小可见元素 |
-| `{"point": [x, y]}` | 顶层视口坐标（CSS 像素） |
+| `{"point": [x, y]}` | 顶层视口坐标（CSS 像素）。用于 Canvas / 跨域 iframe（OOPIF）/ 封闭 shadow DOM 里 DOM 定位不到的控件；写成 `x`/`y` 会报 `INVALID_ARGUMENT` |
 
 `locate` 只解析不动作，返回 `{x, y, box, matches, covered}`。
 
 `click` / `fill` 的结果带 `matches`（>1 才出现）、`covered`（命中点被遮挡才出现）与 `hint`（一段可直接照做的下一步）。`hint` 覆盖：文本点到非交互元素、点击点被覆盖、按文本/角色/选择器多匹配。模型看到 `hint` 应重新 `observe({level:"compact"})` 用 ref，而不是转去 `eval` 里点 DOM。
+
+`frame.list` 只列当前 target 能看到的 frame；跨域 OOPIF 不会出现（常见只剩一个 `about:blank` 探针），结果会带 `hint` 指向"截图量坐标 + `point`"。
 
 ## 高层操作
 

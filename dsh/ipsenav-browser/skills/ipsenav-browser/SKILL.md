@@ -1,16 +1,16 @@
 ---
 name: ipsenav-browser
-description: 用 Ipsenav 操作真实浏览器前先加载：观察/点击/填表/读数据/截图录屏/扩展/登录态。给出省 token 的默认流程（focus 正则只回命中、compact+ref 点击）和常见坑（文本点不中、隐藏 input、eval 不能代替动作）。
+description: 用 Ipsenav 操作真实浏览器前先加载：观察/点击/填表/读数据/截图录屏/扩展/登录态。给出省 token 的默认流程（focus 正则只回命中、compact+ref 点击）和常见坑（文本点不中、隐藏 input、跨域 iframe/Canvas 用 point、eval 不能代替动作）。
 ---
 
 # Ipsenav 浏览器操作手册
 
-**一句话：先 `focus` 找、`compact` 拿 ref、`act` 按 ref 操作、`extract` 读数据；`eval` 只读数据，不用来点击/填表。**
+**一句话：先 `focus` 找、`compact` 拿 ref、`act` 按 ref 操作、`extract` 读数据；DOM 看不到的控件用截图 + `point`；`eval` 只读数据，不用来点击/填表。**
 
 ## 0. 默认循环
 
 1. `ipsenav_state` —— 只看会话/URL/标签，很便宜；不要用它看页面内容。
-2. `ipsenav_observe` —— 知道要找什么就传 `focus`（见 §2）；要操作控件用 `level:"compact"`。
+2. `ipsenav_observe` —— 知道要找什么就传 `focus`（见 §2）；要操作控件用 `level:"compact"`。如果 `compact` 返回 `interactive:0` 但画面上明显有控件，走 §2 的坐标兜底。
 3. `ipsenav_act` —— `{op:"click",ref:"e3"}`、`{op:"fill",ref:"e2",text:"…"}`，把 `waitFor` 放在同一次调用里。
 4. 用 `observe` / `extract` 验证结果，再走下一步。
 
@@ -24,7 +24,8 @@ description: 用 Ipsenav 操作真实浏览器前先加载：观察/点击/填�
 | 看有哪些可操作控件 | `observe({level:"compact"})` | 只列可交互元素，短标签，≤60 个 / ≤6KB |
 | 读正文/表格/链接/表单值 | `ipsenav_extract` | 确定性，不调模型，不走上下文大转储 |
 | 看页面结构/标题 | `observe({level:"outline"})` | 地图 + ≤20 节点；只适合定位大区块 |
-| 视觉外观（布局/颜色/验证码） | `ipsenav_screenshot` 或 `observe({level:"thumb"})` | 落盘文件；默认不要截图 |
+| 视觉外观/量坐标（布局、验证码、Canvas） | `ipsenav_screenshot` 或 `observe({level:"thumb"})` | 落盘文件；视口截图是 1:1，thumb 有 `image.scale`；默认不要截图 |
+| DOM 里没有、画面里有的控件 | `ipsenav_screenshot` → `act {op:"click",point:[x,y]}` | 封闭 shadow DOM / 跨域 iframe / Canvas；point 是顶层视口 CSS 像素 |
 | 画布/视频里的文字 | `observe({level:"ocr"})` | 系统 OCR，离线 |
 | 让模型总结页面 | `observe({level:"brief",task:"…"})` | 一次模型调用，最贵；只在确实需要理解时用 |
 | 全量语义树 | `observe({level:"semantic"})` | ≤200 节点 / ≤20KB，最后手段 |
@@ -62,9 +63,19 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 1. **ref**：最新一次 `observe` 给的 `e3`。最稳，也最快。
 2. **selector**：页面有稳定 id/name 时用 `#submit`。
 3. **role + name**：`{role:"button",name:"提交"}`；多匹配时取第一个可交互元素（`strict:true` 会报 `TARGET_AMBIGUOUS`）。
-4. **text**：最后手段。它会优先找可交互控件，但仍是启发式的，可能命中标题/包裹层。
+4. **text**：启发式回退。它会优先找可交互控件，但可能命中标题/包裹层。
+5. **point**：`{op:"click", point:[x,y]}`，DOM 完全够不到时的兜底：Canvas、视频、跨域 iframe（OOPIF）里的第三方组件（验证码、地图、富文本工具栏）。坐标是**顶层视口 CSS 像素**；用 `ipsenav_screenshot` 的视口截图量（1:1），`observe({level:"thumb"})` 更便宜但要除以 `image.scale`。坐标写成 `x`/`y` 会报 `INVALID_ARGUMENT`。
 
 `click`/`fill` 的结果里如果出现 `hint`、`covered:true`、`matches>1`，说明定位可能不精确：重新 `observe({level:"compact"})` 拿 ref，再点一次。
+
+### DOM 看不到的控件（跨域 iframe / 封闭 shadow DOM / Canvas）
+
+`observe({level:"compact"})` 返回 `interactive:0`，但画面上明明有按钮或验证码时：
+
+1. 先 `frame.list`：同进程 iframe 会列出来，`frame.select` 后再 `observe`；跨域 iframe 可能**根本不在列表里**，只剩一个 `about:blank` 的 1×1 探针。
+2. 仍只有探针、还是 0：组件在 OOPIF、封闭 shadow root 里的 iframe，或 Canvas 里；顶层 DOM 查不到，AX 树也不保证有。不要用 `eval` 硬抓（跨域/closed shadow root 都取不到），也不要反复 `semantic`。
+3. `ipsenav_screenshot` 截**视口**（不要 `fullPage`），量出控件中心的视口坐标；`act {op:"click", point:[x,y]}`。它仍按拟人轨迹移动并发送真实按下/抬起。
+4. 点完用 `waitFor` / `extract` / 再截图确认。坐标会随布局变化失效，只当一次性兜底，不要写进固定脚本。
 
 ## 3. 填表、上传、键盘
 
@@ -87,6 +98,8 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 | `TARGET_GONE` / "ref 已失效" | 页面重渲染或 ref 过期 | 重新 `observe({level:"compact"})`，用新 ref |
 | `TARGET_NOT_FOUND` | selector/role/text 没匹配到 | 先 `observe({focus:…})` 确认名称；别猜 selector |
 | `TARGET_AMBIGUOUS` | 角色+名字多匹配 | 加 `selector`，或 `observe compact` 后按 ref |
+| `需要 ref / selector / role+name / text / point` | 目标没写对，或把坐标写成了 `x`/`y` | 坐标用 `{op:"click", point:[x,y]}`；其他情况补 ref/selector/role+name/text |
+| `UNSUPPORTED`（跨进程 iframe） | 父页面进不去 OOPIF | 不要猜；截图量坐标用 `point`，或让用户直接在该 frame 内操作 |
 | `covered:true` / 点击后没变化 | 点到遮挡层/包裹层 | 先处理弹层或滚动；按 ref 重点；看结果里的 `hint` |
 | `TIMEOUT` | `waitFor` 条件没出现 | 检查条件；用 `networkIdle` 或更长的 `timeout` |
 | `DIALOG_BLOCKING` | 原生 alert/confirm 阻塞 | 第一步用 `{op:"dialog",accept:true}` 处理 |
@@ -97,7 +110,7 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 ## 6. 标签页、iframe、扩展
 
 - 标签：`tab.list` / `tab.open {url}` / `tab.switch {targetId}` / `tab.close {targetId}`；以 `targetId` 为准，不按 URL 猜。
-- iframe：`frame.list` 找 frameId → `frame.select {frameId}` → 再 `observe`/`act`；回顶层用 `frame.select {frameId:"top"}`。
+- iframe：`frame.list` 找 frameId → `frame.select {frameId}` → 再 `observe`/`act`；回顶层用 `frame.select {frameId:"top"}`。跨域 iframe（OOPIF）可能不在 `frame.list` 里，只剩 `about:blank` 探针；这时用截图 + `point`。
 - 扩展：`ipsenav_extension {action:"list"}` 看 `id` 和 `pages`；扩展页当标签打开：`tab.open chrome-extension://<id>/popup.html`；工具栏弹窗用 `{action:"popup",id}`，**失焦即关**，要再开一次。
 - 扩展是任意代码：只装用户信任的来源；`chrome.commands` 快捷键、原生右键菜单、地址栏够不到。
 
@@ -114,6 +127,7 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 - 用 `limit` / `maxChars` 压输出；大段内容用 `extract`。
 - 页面变化用 `observe({base:上一次 snapshotId})` 只看 diff。
 - 不要为了确认点击效果去截图；优先 `waitFor` 或 `extract` 读状态。
+- 点 DOM 看不到的控件：先截图/thumb，再 `point`；不要反复 `semantic` 或用 `eval` 硬抓。
 - 失败先读 `hint` / `error.code`，不要原样重试整段（可能重复提交）。
 
 ## 9. 最小示例
@@ -130,4 +144,11 @@ ipsenav_act({ steps: [
 ]})
 // 3) 只读状态
 ipsenav_extract({ mode: "text", scope: "[role=status]" })
+```
+
+DOM 里看不到、截图里看得到的控件（跨域 iframe / Canvas）：
+
+```js
+// 先 ipsenav_screenshot 截视口，量出控件中心；坐标是顶层视口 CSS 像素
+ipsenav_act({ steps: [{ op: "click", point: [478, 341] }] })
 ```

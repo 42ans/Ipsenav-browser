@@ -39,7 +39,7 @@ const SKILL_NAME = 'ipsenav-browser'
 const SKILL_DIR = fileURLToPath(new URL('./skills/ipsenav-browser/', import.meta.url))
 const SKILL_DESCRIPTION =
   '用 Ipsenav 操作真实浏览器前先加载：观察/点击/填表/读数据/截图录屏/扩展/登录态。'
-  + '给出省 token 的默认流程（focus 正则只回命中、compact+ref 点击）和常见坑（文本点不中、隐藏 input、eval 不能代替动作）。'
+  + '给出省 token 的默认流程（focus 正则只回命中、compact+ref 点击）和常见坑（文本点不中、隐藏 input、跨域 iframe/Canvas 用 point、eval 不能代替动作）。'
 
 const MAX_TEXT = 60000
 const ACT_TIMEOUT_MS = 180000
@@ -607,6 +607,8 @@ function createRuntime() {
           + 'To find something specific, pass `focus` (a regex string, or {regex|text|role|ref|region|visible|interactive|all|any|not}) '
           + 'and only matches come back; `level` is inferred. '
           + 'To act, use level:"compact" (interactive only, short labels) and pass the ref. '
+          + 'If compact reports interactive:0 but the page visibly has controls, they may be in a closed shadow root, '
+          + 'a cross-origin iframe or a canvas: screenshot and use ipsenav_act point:[x,y]. '
           + '`outline` (default) is a page map (sections + ≤20 nodes); `cursor` pages; `semantic` is the full viewport (≤200 nodes/20KB); '
           + '`brief` asks a model; `ocr` / `thumb` / `region` are visual. '
           + 'Refs belong to the latest snapshot; any act invalidates them. Use `limit` / `maxChars` to cap output. '
@@ -647,6 +649,8 @@ function createRuntime() {
         name: 'ipsenav_screenshot',
         description:
           'Capture the current page or one element to an image file; returns the path, format and pixel size. '
+          + 'Use it to measure viewport CSS coordinates for act {op:"click",point:[x,y]} when a control is not in the DOM '
+          + '(closed shadow DOM / canvas / cross-origin widget); viewport shots are 1:1 CSS pixels. '
           + 'Use only when appearance matters; for a quick visual check observe level:"thumb" is cheaper. '
           + 'Without options it captures the viewport; `fullPage` captures the whole document (very long pages are clamped); '
           + '`selector` captures one element (scrolled into view); `clip` captures an exact document-coordinate box. '
@@ -709,6 +713,8 @@ function createRuntime() {
         description:
           'Run action steps in one call. Target a control by `ref` from the latest observe: {op:"click",ref:"e12"}. '
           + '`selector` is second choice; `text` / `role+name` are heuristic fallbacks (may hit a wrapper or many nodes). '
+          + 'Last resort: {op:"click",point:[x,y]} in top-level viewport CSS pixels, for controls the DOM cannot see '
+          + '(closed shadow DOM / canvas / cross-origin iframe); use ipsenav_screenshot to measure, not x/y fields. '
           + 'Each step is flat: {op:"navigate",url}, {op:"click",...}, {op:"fill",ref|selector,text}, {op:"key.text",text}, '
           + '{op:"waitFor",selector|text|url|expression|networkIdle}, {op:"upload",ref|selector,files}, '
           + '{op:"eval",expression,world,awaitPromise}, {op:"tab.list|open|switch|close"}, {op:"frame.list|select"}, '

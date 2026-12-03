@@ -6,7 +6,9 @@
 
 **Ipsenav：给 LLM 的人类等价浏览器 I/O 层。**
 
-当前状态：**MVP 可运行（v0.21.0，零依赖）**。`src/` 是可执行实现，`docs/` 仍在描述长期方向；两者不一致时，先看 [mvp.md](mvp.md) 的实测，再谈设计。
+当前状态：**MVP 可运行（v0.21.1，零依赖）**。`src/` 是可执行实现，`docs/` 仍在描述长期方向；两者不一致时，先看 [mvp.md](mvp.md) 的实测，再谈设计。
+
+> v0.21.1：**DOM 看不到的控件，`point` 是第五级（核心 / 插件 0.8.1）**——测试 LLM 在 Turnstile 上发现：`observe` 整页 0 可交互，`frame.list` 只有 `about:blank` 探针，`{op:"click", x, y}` 报错；改用 `{op:"click", point:[478,341]}` 后 25 个真实事件点中。根因是跨域 iframe（OOPIF）不在顶层 `frame.list` / AX 树里。现在手册把 `point:[x,y]` 写成 ref → selector → role+name → text 之后的第五级（顶层视口 CSS 像素；截图 1:1，thumb 除以 `image.scale`），`compact` 0 可交互、`focus` 零命中且无可交互节点、`frame.list` 只剩探针时都直接提示"截图 + point"；`x`/`y` 报错直接指向 `point:[x,y]`。跨域 iframe 实测：compact **0**、frame.list **1 个 frame**、point 点击 **29 个事件**、子 frame `postMessage` 回 `clicked`。测试 **187 项**（185 过 + 2 跳过，59.7s）。见 D3 补充与 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md) 第 16 节。
 
 > v0.21.0：**LLM 使用手册 + 检索优先的观察（核心 / 插件 0.8.0）**——插件随包注册 skill **`ipsenav-browser`**（`ctx.skills.register`，按需加载，不占每次请求上下文），把默认流程写成"先 `focus` 找、`compact` 拿 ref、`act` 按 ref 操作、`extract` 读数据；`eval` 只读数据"。`observe` 补 `maxChars` 字符预算；文本定位优先可交互控件（修复"点同名标题/包裹层没反应"），并在 `click`/`fill` 结果的 `hint` 里直接给出下一步（改用 ref）。实测：form 页 compact **651B** vs outline **2273B**，long 页 **756B** vs **5558B**；`focus:"登录|提交"` 只回 4 条；`maxChars:1500` 把 dense 页 focus 压到 6 节点 / 1372 字符；同文标题+按钮的页面从点 `<span>` 改为点按钮。测试 **186 项**（184 过 + 2 跳过，55.0s）。见 D36 与 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md) 第 15 节。
 
@@ -61,7 +63,7 @@ README.md
 | P1 最小闭环 | 完成（Windows 路线）：固定版本 Chromium 可自下载安装，默认在隔离桌面上有头启动，CDP 链路已通；Xvfb + XTest 未做 |
 | P2 契约实现 | 基本完成：`act`/`observe`/`extract`/`state` + 增量、遮挡、多标签、对话框、上传下载、历史、视口、拖拽（指针式 + HTML5 投放）、iframe、视觉层 L1/L2、事件订阅、目标解析与高阶工具、开发者脚本、扩展加载、**观察 v2（outline/focus/cursor）与 OCR**、**LLM brief（自由文本）**、**持久 profile（v0.12）**、**崩溃自愈（v0.13）**、**extract 与 compact（v0.15）**、**登录态导入（v0.16）**、**内置登录窗口（v0.17）**、**截图与录屏（v0.19）**；L3 实时帧流未做 |
 | P3 拟人层 | 部分：轨迹与时序已可量化，滚动惯性已做；v0.8 补齐键盘/IME/指针细节；v0.15 补了过冲/修正与非均匀步进（`dt` 离散度 0.55）；**真人对照基线仍未采集**（`trace-report.js --human 20`） |
-| P4 宿主集成 | **Host-only 插件已落地**：`dsh/ipsenav-browser/`（`@local/ipsenav-browser` v0.8.0，**9 个** `ipsenav_*` 工具 + 1 个随包 skill `ipsenav-browser`：state / observe / screenshot / record / act / extract / session / extension / login），已装进 profile；`state`/`observe`/`act`/`extract`/`session` 与真实站点（42ans.com）登录态转移均实测通过；截图/录屏已实测（D33）；扩展安装（D34）与扩展 UI（`popup` / `pages` / `tab.*`，D35）已实测；使用手册与检索优先观察（D36）已实测；Client UI / 登录按钮未做 |
+| P4 宿主集成 | **Host-only 插件已落地**：`dsh/ipsenav-browser/`（`@local/ipsenav-browser` v0.8.1，**9 个** `ipsenav_*` 工具 + 1 个随包 skill `ipsenav-browser`：state / observe / screenshot / record / act / extract / session / extension / login），已装进 profile；`state`/`observe`/`act`/`extract`/`session` 与真实站点（42ans.com）登录态转移均实测通过；截图/录屏已实测（D33）；扩展安装（D34）与扩展 UI（`popup` / `pages` / `tab.*`，D35）已实测；使用手册与检索优先观察（D36）已实测；`point` 第五级与跨域 iframe 边界（v0.21.1）已实测；Client UI / 登录按钮未做 |
 | P5 人头通道 | 未开始（隔离桌面已具备"切到 visible 就能接管"的基础） |
 
 实现与实测见 [mvp.md](mvp.md)；痕迹体检见 [mvp.md](mvp.md) 第 6 节。

@@ -62,6 +62,8 @@ const DEFAULT_FOCUS_LIMIT = 20;
 const MAX_SECTIONS = 20;
 const INDEX_TTL_MS = 2000;
 const MAX_OCR_LINES = 100;
+const POINT_FALLBACK_HINT =
+  '若画面里明显有控件却定位不到（封闭 shadow DOM/跨域 iframe/Canvas）：先 frame.list 看有无可切换 frame，否则截图量视口坐标，用 act {op:"click",point:[x,y]}';
 const MAX_OCR_BYTES = 8000;
 const MAX_OCR_SUMMARY_LINES = 30;
 const MAX_OCR_MATCHES = 20;
@@ -125,6 +127,17 @@ export async function observe(session, options = {}) {
 
   const visibleInteractive = index.order.filter((node) => node.interactive && isVisible(node, meta)).length;
   result.modality = modality(meta, index, visibleInteractive);
+
+  // 整页没有可交互节点时，默认 outline 也要把"可能是 iframe / shadow / Canvas"说清楚；
+  // 否则模型会以为页面真的没有按钮，转去反复 semantic 或 eval。
+  if (
+    visibleInteractive === 0 &&
+    result.level === 'outline' &&
+    index.counts.interactive === 0 &&
+    result.page?.omitted === 0
+  ) {
+    result.hint = result.hint ? `${result.hint}；${POINT_FALLBACK_HINT}` : POINT_FALLBACK_HINT;
+  }
 
   if (options.ocr) {
     await enrichWithOcr(session, meta, options, result, level === 'focus' ? options.focus : null);
@@ -457,7 +470,9 @@ function buildCompact(session, meta, index, snapshotId) {
   }
   snapshot.page.shown = full.length;
   snapshot.page.omitted = Math.max(0, visibleInteractive.length - full.length);
-  if (snapshot.page.omitted > 0) {
+  if (visibleInteractive.length === 0) {
+    snapshot.hint = `没有可交互节点。${POINT_FALLBACK_HINT}`;
+  } else if (snapshot.page.omitted > 0) {
     snapshot.hint = `可交互元素较多（${visibleInteractive.length} 个）：用 focus 精确查找，或 level:"cursor" 分页`;
   }
   snapshot.truncated = snapshot.page.omitted > 0;
@@ -609,7 +624,8 @@ async function buildFocus(session, meta, index, snapshotId, options, vis) {
   const shown = selected.length;
   const hint = (() => {
     if (total === 0) {
-      return `没有匹配；页面共有 ${index.order.length} 个节点。可用 level:"outline" 看结构，或放宽 focus（例如去掉角色/区域限制）`;
+      const base = `没有匹配；页面共有 ${index.order.length} 个节点。可用 level:"outline" 看结构，或放宽 focus（例如去掉角色/区域限制）`;
+      return index.counts.interactive === 0 ? `${base}。${POINT_FALLBACK_HINT}` : base;
     }
     if (output.length > 0 && output.every((node) => node.visible === false)) {
       return '命中位于视口外；locate / click 会自动滚动到目标';

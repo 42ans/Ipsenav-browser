@@ -179,8 +179,18 @@ async function runOne(session, step, seed, timing) {
       return { tab: await session.switchTab(step.targetId) };
     case 'tab.close':
       return { tab: await session.closeTab(step.targetId) };
-    case 'frame.list':
-      return { frames: await session.listFrames() };
+    case 'frame.list': {
+      const frames = await session.listFrames();
+      const result = { frames };
+      // Page.getFrameTree 只给当前 target 能看到的 frame；OOPIF 不会出现，
+      // 只留下一个 about:blank 探针。明确告诉调用方，别在原地反复 frame.select。
+      const domFrames = await session.eval('document.querySelectorAll("iframe").length').catch(() => 0);
+      const real = frames.filter((frame) => !frame.main && frame.url && frame.url !== 'about:blank');
+      if (domFrames > 0 && real.length === 0) {
+        result.hint = `DOM 里有 ${domFrames} 个 iframe，但 frame.list 没有可用的跨域 frame（可能只有 about:blank 探针）：组件在 OOPIF/封闭 shadow root 里；用 ipsenav_screenshot 量视口坐标，再 act {op:"click",point:[x,y]}`;
+      }
+      return result;
+    }
     case 'frame.select':
       return { frame: await session.selectFrame(step.frameId) };
     case 'script.add':

@@ -1,4 +1,4 @@
-# Ipsenav MVP（v0.21.0）
+# Ipsenav MVP（v0.21.1）
 
 > 状态：**可运行**。零依赖，Node ≥ 22，默认使用**固定版本 Chromium**（自下载），也可回退系统 Chrome。
 > 本文记录 MVP 的实现边界、实测数字和下一条路；设计结论仍以 `docs/0*.md` 为准。
@@ -53,6 +53,15 @@ v0.19.0 新增——**截图落盘 + 录屏**（DSH 插件补 `ipsenav_screensho
 | 效果与边界 | content script 在已打开页面上要 reload 才生效；不碰用户日常 Chrome；不做签名校验 | 本地页 `waitFor` 表达式 **968ms** 通过；`list` 显示 `state:ENABLED` / `location:UNPACKED`；卸载后 0 条 |
 
 原因：系统 Chrome 137+ 移除了 `--load-extension`，只能走运行时 `Extensions.loadUnpacked`（Chrome 158 + `--enable-unsafe-extension-debugging` 实测可用），见 D34。
+
+v0.21.1 补——**DOM 看不到的控件：`point` 第五级**（插件 0.8.1）：
+
+| 项 | 内容 | 实测（本机） |
+|---|---|---|
+| 手册第五级 | 找控件顺序补 `point:[x,y]`：顶层视口 CSS 像素，用于跨域 iframe（OOPIF）、Canvas、封闭 shadow root 里的第三方组件；截图 1:1 量坐标，`thumb` 要除以 `image.scale`；写成 `x`/`y` 会报 `INVALID_ARGUMENT` | skill 正文已加；`act` / `screenshot` / `observe` 工具描述同步指向 point |
+| 观察提示 | `compact` 回 `interactive:0`、或 `focus` 零命中且页面没有可交互节点时，结果直接提示"先 frame.list，否则截图 + point"；`frame.list` 在 DOM 有 iframe 但只剩 `about:blank` 探针时也带同样提示 | 跨域 iframe fixture：compact `interactive:0` 且带 point hint；`frame.list` 只有顶层 1 个 frame，带 hint |
+| 报错 | `{op:"click", x, y}` 直接报"坐标点击请写成 point:[x,y]" | `INVALID_ARGUMENT`，消息含 `point:[x,y]` |
+| 验证 | 跨域 iframe 里的按钮，顶层 observe 看不到；`point:[250,150]` 用 29 个真实鼠标事件点中，子 frame `postMessage` 回 `clicked` | 测试 187 项（185 过 + 2 跳过，59.7s）；详见 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md) 第 16 节 |
 
 v0.21.0 新增——**LLM 使用手册（skill）+ 检索优先的观察**（插件 0.8.0 随包 `ipsenav-browser` skill；`observe.maxChars`；文本定位优先控件；`click`/`fill` 结果带 `hint`）：
 
@@ -435,7 +444,7 @@ JSON-RPC 请求（一行一条，NDJSON）：
 | 复制 profile 的实测（v0.16，反证） | 源 `Network/Cookies` 327,680B / **503 条 v20**；复制到新目录后同一 `chrome.exe` 启动：`Storage.getCookies` **0 条**，库文件字节数不变；junction（`mklink /J`）与 CfT 二进制结果相同 |
 | 登录窗口（v0.17） | 内置可见临时浏览器里 2 条 `Set-Cookie` → 回车/`commit` 后 **2/2 verified**，新会话页面收到 `lb=1; lb2=2`；窗口关闭后 `profiles/temp/run-*` 目录消失；CLI 在非交互终端明确拒绝 |
 | session cookie（v0.17） | 没有过期时间的 cookie 导入时改成 30 天后过期（`sessionConverted` 计数）；不改的话 Chrome 正常退出就会丢掉，重开 profile 等于没登录 |
-| 自动化测试 | **186 项**（184 过 + 2 跳过——扩展加载需要 pinned Chrome for Testing；删掉 pinned 缓存后标准版 Chrome 137+ 禁 `--load-extension`）。跑法 `node --test --test-concurrency=4` 约 60–130s（默认并发在这台 22 核机器上会同时起十几个 Chrome，偶发 `DevToolsActivePort` 超时/崩溃观察超时；单文件与 4 并发均稳定）。v0.21 新增 3 项（文本定位优先控件、非交互文本提示、`focus` 的 `maxChars` 截断）；v0.20 的扩展 UI 用真实工具调用验证（popup 弹窗、扩展页、shadow DOM），核心只扩展了 `test/extensions.test.js` 的运行时安装用例（`pages` / `chrome-extension://` 导航 / 弹窗页点击），未新增用例数；v0.19 新增 `test/media.test.js` **7 项**（截图 5 + 录屏 2，含让 Chrome 自己解码并拖动比对画面）；0.4.0 撤回内嵌视图（删 2 项 login-viewer，D32）、新增 1 项调试端口参数；2026-12-02 修掉"CDP 连接失败: ws://127.0.0.1:1719"这种偶发——Chrome 自选端口撞上 Chromium 受限端口（1719 / 6679 实测各一次），而 Node 的 WebSocket 拒连它们；现在由 `pickDebugPort` 指定 ≥20000 的端口。v0.17 新增 4 项 login-browser；2026-12-01 新增 1 项有头参数（`--disable-infobars`）、1 项登录窗口无痕（OTR 上下文，D30）、修掉一个测试端口偶发（Windows 动态端口从 1024 起，`listen(0)` 会撞上 Chrome 受限端口 → `ERR_UNSAFE_PORT`，改用 `test-support/listen.js` 的 `listenSafe`，一次全量曾因此挂 12 项）。v0.16 新增 6 项 login-state；v0.15 新增 16 项；v0.14 新增 8 项 identity；含 9 项崩溃恢复；focus / observe-focus / ocr 共 26 项；v0.11 的 LLM 路径按要求未写 mock 测试，已用真实 API 跑 4 个任务） |
+| 自动化测试 | **187 项**（185 过 + 2 跳过——扩展加载需要 pinned Chrome for Testing；删掉 pinned 缓存后标准版 Chrome 137+ 禁 `--load-extension`）。跑法 `node --test --test-concurrency=4` 约 60–130s（默认并发在这台 22 核机器上会同时起十几个 Chrome，偶发 `DevToolsActivePort` 超时/崩溃观察超时；单文件与 4 并发均稳定）。v0.21 新增 4 项（文本定位优先控件、非交互文本提示、`focus` 的 `maxChars` 截断、跨域 iframe 的 `point` 兜底）；v0.20 的扩展 UI 用真实工具调用验证（popup 弹窗、扩展页、shadow DOM），核心只扩展了 `test/extensions.test.js` 的运行时安装用例（`pages` / `chrome-extension://` 导航 / 弹窗页点击），未新增用例数；v0.19 新增 `test/media.test.js` **7 项**（截图 5 + 录屏 2，含让 Chrome 自己解码并拖动比对画面）；0.4.0 撤回内嵌视图（删 2 项 login-viewer，D32）、新增 1 项调试端口参数；2026-12-02 修掉"CDP 连接失败: ws://127.0.0.1:1719"这种偶发——Chrome 自选端口撞上 Chromium 受限端口（1719 / 6679 实测各一次），而 Node 的 WebSocket 拒连它们；现在由 `pickDebugPort` 指定 ≥20000 的端口。v0.17 新增 4 项 login-browser；2026-12-01 新增 1 项有头参数（`--disable-infobars`）、1 项登录窗口无痕（OTR 上下文，D30）、修掉一个测试端口偶发（Windows 动态端口从 1024 起，`listen(0)` 会撞上 Chrome 受限端口 → `ERR_UNSAFE_PORT`，改用 `test-support/listen.js` 的 `listenSafe`，一次全量曾因此挂 12 项）。v0.16 新增 6 项 login-state；v0.15 新增 16 项；v0.14 新增 8 项 identity；含 9 项崩溃恢复；focus / observe-focus / ocr 共 26 项；v0.11 的 LLM 路径按要求未写 mock 测试，已用真实 API 跑 4 个任务） |
 | 能力自检 | **29/29 通过**，约 30s（新增 焦点观察 / OCR 文字定位 / 崩溃恢复） |
 | 依赖 | 0（只用 Node 内置 `fetch` / `WebSocket` / `node:test`） |
 
