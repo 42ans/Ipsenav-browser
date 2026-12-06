@@ -117,6 +117,8 @@ ipsenav up                            # 下载固定版本 Chromium（约 210MB�
 
 不想全局装：`npx --package ipsenav-browser-core ipsenav up`。要给 DSH 用：`dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser`，插件会把 core 作为依赖一起装下来。
 
+> 两条命令要等核心与插件发到 npm 之后才可用（发布步骤见 [docs/14-release.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/14-release.md)）；在那之前用下一节的源码方式跑。
+
 ## 快速开始
 
 命令用全局安装的 `ipsenav`；在源码 checkout 里，把 `ipsenav` 换成 `node src/cli.js`，`scripts/` 下的脚本照旧用 `node scripts/...`。

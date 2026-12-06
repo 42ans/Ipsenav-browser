@@ -32,6 +32,10 @@
 5. （可选）提交插件索引、开 Pages
 ```
 
+**core 没发布之前**，只有一种安装方式能用：`dsh plugin --profile <p> add ./dsh/dsh-plugin-ipsenav-browser`
+（目录 → pnpm 的 `link:`，不装依赖，插件靠仓库内的 core 跑）。`add x.tgz`、`add dsh-plugin-ipsenav-browser`
+都会认真解析 `dependencies`，core 不在 npm 上就装不上——这是有意的：宁可在安装期失败，也不要在调用工具时才报"找不到核心"。
+
 ## 三、发布前自检
 
 在仓库根目录跑，四条都过再动手：
