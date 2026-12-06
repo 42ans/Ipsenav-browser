@@ -1,0 +1,292 @@
+{
+  "capturedAt": "2026-11-12T05:45:23.717Z",
+  "mode": "t0-isolated",
+  "requestedMode": null,
+  "desktop": "browsim-h3s1kr2",
+  "environment": {
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
+    "appVersion": "5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
+    "brands": [
+      {
+        "brand": "Chromium",
+        "version": "157"
+      },
+      {
+        "brand": "Not-A.Brand",
+        "version": "99"
+      }
+    ],
+    "mobile": false,
+    "platform": "Win32",
+    "vendor": "Google Inc.",
+    "webdriver": false,
+    "languages": [
+      "zh-CN",
+      "zh"
+    ],
+    "language": "zh-CN",
+    "timezone": "Asia/Hong_Kong",
+    "plugins": [
+      "PDF Viewer",
+      "Chrome PDF Viewer",
+      "Chromium PDF Viewer",
+      "Microsoft Edge PDF Viewer",
+      "WebKit built-in PDF"
+    ],
+    "mimeTypes": 2,
+    "pdfViewerEnabled": true,
+    "cookieEnabled": true,
+    "hardwareConcurrency": 22,
+    "deviceMemory": 32,
+    "maxTouchPoints": 0,
+    "connection": {
+      "effectiveType": "4g",
+      "rtt": 100,
+      "downlink": 1.45,
+      "saveData": false
+    },
+    "chromeKeys": [
+      "loadTimes",
+      "csi",
+      "app"
+    ],
+    "notification": "default",
+    "screen": {
+      "w": 2560,
+      "h": 1600,
+      "aw": 2560,
+      "ah": 1528,
+      "colorDepth": 24,
+      "pixelDepth": 24,
+      "orientation": "landscape-primary"
+    },
+    "window": {
+      "iw": 1280,
+      "ih": 800,
+      "ow": 1296,
+      "oh": 951,
+      "sx": 0,
+      "sy": 0,
+      "dpr": 1
+    },
+    "focus": true,
+    "visibility": "visible",
+    "fonts": {
+      "Microsoft YaHei": true,
+      "Segoe UI": true,
+      "Arial": true,
+      "SimSun": true,
+      "Times New Roman": true,
+      "Consolas": true
+    },
+    "webgl": {
+      "ok": true,
+      "vendor": "Google Inc. (Intel)",
+      "renderer": "ANGLE (Intel, Intel(R) Arc(TM) Graphics (0x00007D55) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "version": "WebGL 1.0 (OpenGL ES 2.0 Chromium)"
+    }
+  },
+  "cdp": {
+    "stackGetterHits": 0,
+    "debuggerMs": 0
+  },
+  "input": {
+    "count": 64,
+    "trusted": 64,
+    "moves": 31,
+    "movesWithCoalesced": 31,
+    "coalescedMax": 1,
+    "rawUpdates": 31,
+    "pointerType": "mouse",
+    "pressure": 0,
+    "sourceCapabilities": true,
+    "screenDelta": 620,
+    "clientDelta": 620
+  },
+  "checks": [
+    {
+      "klass": "A",
+      "name": "userAgent",
+      "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/1…",
+      "verdict": "pass",
+      "fix": "headed",
+      "note": "不含 HeadlessChrome"
+    },
+    {
+      "klass": "A",
+      "name": "userAgentData.brands",
+      "value": "Chromium,Not-A.Brand",
+      "verdict": "pass",
+      "fix": "headed",
+      "note": "Client Hints 与 UA 是否自洽"
+    },
+    {
+      "klass": "A",
+      "name": "navigator.plugins",
+      "value": "5 个（PDF Viewer / Chrome PDF Viewer / Chromium PDF Viewer / Microsoft Edge PDF Viewer / WebKit built-in PDF）",
+      "verdict": "pass",
+      "fix": "headed",
+      "note": "正常 Chrome 至少有 PDF 相关插件"
+    },
+    {
+      "klass": "A",
+      "name": "WebGL renderer",
+      "value": "ANGLE (Intel, Intel(R) Arc(TM) Graphics (0x00007D55) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "verdict": "pass",
+      "fix": "headed",
+      "note": "软件渲染通常意味着 headless 或没有 GPU 环境"
+    },
+    {
+      "klass": "A",
+      "name": "窗口外框 vs 视口",
+      "value": "outer 1296×951 / inner 1280×800",
+      "verdict": "pass",
+      "fix": "headed",
+      "note": "有窗口装饰"
+    },
+    {
+      "klass": "A",
+      "name": "屏幕尺寸",
+      "value": "2560×1600（avail 2560×1528）",
+      "verdict": "note",
+      "fix": "headed",
+      "note": "屏幕大于视口，属正常形态"
+    },
+    {
+      "klass": "A",
+      "name": "窗口位置",
+      "value": "0,0",
+      "verdict": "note",
+      "fix": "headed",
+      "note": "左上角(0,0)是启动参数写死的，真实用户窗口位置通常是随机的"
+    },
+    {
+      "klass": "A",
+      "name": "常见字体",
+      "value": "全部存在（6 项）",
+      "verdict": "pass",
+      "fix": "headed",
+      "note": "字体集合跟着宿主系统走，headless 与有头是一致的"
+    },
+    {
+      "klass": "A",
+      "name": "Notification.permission",
+      "value": "default",
+      "verdict": "pass",
+      "fix": "headed",
+      "note": "headless 的默认值经常不是 default"
+    },
+    {
+      "klass": "A",
+      "name": "navigator.webdriver",
+      "value": "false",
+      "verdict": "pass",
+      "fix": "flag",
+      "note": "v0.6 起由启动开关关闭"
+    },
+    {
+      "klass": "A",
+      "name": "document.hasFocus()",
+      "value": "true",
+      "verdict": "pass",
+      "fix": "headed",
+      "note": "有头窗口更容易拿到真焦点"
+    },
+    {
+      "klass": "A",
+      "name": "visibilityState",
+      "value": "visible",
+      "verdict": "pass",
+      "fix": "headed",
+      "note": "headless 默认 visible；被最小化或后台才是 hidden"
+    },
+    {
+      "klass": "A",
+      "name": "chrome 全局对象",
+      "value": "loadTimes,csi,app",
+      "verdict": "note",
+      "fix": "none",
+      "note": "只记录原始值"
+    },
+    {
+      "klass": "A",
+      "name": "硬件倾向",
+      "value": "cores=22 memory=32 touch=0",
+      "verdict": "note",
+      "fix": "none",
+      "note": "这些来自宿主机器，headless 与有头一致"
+    },
+    {
+      "klass": "A",
+      "name": "网络信息",
+      "value": "rtt=100 downlink=1.45 type=4g",
+      "verdict": "note",
+      "fix": "none",
+      "note": "由真实网络决定，与输入层无关"
+    },
+    {
+      "klass": "B",
+      "name": "事件 isTrusted 比例",
+      "value": "64/64",
+      "verdict": "pass",
+      "fix": "os",
+      "note": "CDP 输入走的是浏览器输入管线；OS 输入也是"
+    },
+    {
+      "klass": "B",
+      "name": "pointerrawupdate",
+      "value": "31",
+      "verdict": "pass",
+      "fix": "os",
+      "note": "高频原始更新"
+    },
+    {
+      "klass": "B",
+      "name": "带 coalesced 的移动",
+      "value": "31/31（max 1）",
+      "verdict": "pass",
+      "fix": "os",
+      "note": "真实输入由合成器合并；CDP 也已经产生合并事件"
+    },
+    {
+      "klass": "B",
+      "name": "screenX 增量 vs clientX 增量",
+      "value": "620 / 620",
+      "verdict": "pass",
+      "fix": "os",
+      "note": "页面对屏幕坐标的可校验关系"
+    },
+    {
+      "klass": "B",
+      "name": "pointerType / pressure",
+      "value": "mouse / 0",
+      "verdict": "pass",
+      "fix": "os",
+      "note": "鼠标事件应有 mouse 类型与默认压力"
+    },
+    {
+      "klass": "B",
+      "name": "sourceCapabilities 是否存在",
+      "value": "true",
+      "verdict": "note",
+      "fix": "os",
+      "note": "只有触摸事件才带 sourceCapabilities；鼠标事件带它反而是破绽"
+    },
+    {
+      "klass": "C",
+      "name": "console 序列化触发 stack getter",
+      "value": "0 次",
+      "verdict": "pass",
+      "fix": "cdp",
+      "note": "我们当前的 Runtime.enable 没有触发它（或已被延迟）"
+    },
+    {
+      "klass": "C",
+      "name": "debugger 语句暂停耗时",
+      "value": "0ms",
+      "verdict": "pass",
+      "fix": "cdp",
+      "note": "只有 Debugger 域开启才会真的暂停"
+    }
+  ]
+}

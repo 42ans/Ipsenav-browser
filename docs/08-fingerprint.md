@@ -14,8 +14,9 @@ node scripts/fingerprint-audit.js --sites          # 隔离桌面（v0.7 默认�
 node scripts/fingerprint-audit.js --mode headless --sites   # 同版本无头对照
 ```
 
-证据：`out/fingerprint-audit-isolated.json`、`out/fingerprint-audit-headless.json`、
-`out/fingerprint-{sannysoft,creepjs}-{isolated,headless}.png`。
+证据（随仓库保存，不随 npm 包发布）：[evidence/fingerprint/](evidence/fingerprint/) 下的
+`fingerprint-audit-{isolated,headless}.json` 与
+`fingerprint-{sannysoft,creepjs}-{isolated,headless}.png`。
 
 ## 1. 结论
 

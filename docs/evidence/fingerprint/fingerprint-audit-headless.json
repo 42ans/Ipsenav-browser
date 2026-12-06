@@ -1,0 +1,310 @@
+{
+  "capturedAt": "2026-11-08T02:20:44.524Z",
+  "mode": "t0-headless",
+  "requestedMode": "headless",
+  "desktop": null,
+  "environment": {
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+    "appVersion": "5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+    "brands": [
+      {
+        "brand": "Chromium",
+        "version": "157"
+      },
+      {
+        "brand": "Not-A.Brand",
+        "version": "99"
+      }
+    ],
+    "mobile": false,
+    "platform": "Win32",
+    "vendor": "Google Inc.",
+    "webdriver": false,
+    "languages": [
+      "zh-CN",
+      "zh"
+    ],
+    "language": "zh-CN",
+    "timezone": "Asia/Hong_Kong",
+    "plugins": [
+      "PDF Viewer",
+      "Chrome PDF Viewer",
+      "Chromium PDF Viewer",
+      "Microsoft Edge PDF Viewer",
+      "WebKit built-in PDF"
+    ],
+    "mimeTypes": 2,
+    "pdfViewerEnabled": true,
+    "cookieEnabled": true,
+    "hardwareConcurrency": 22,
+    "deviceMemory": 32,
+    "maxTouchPoints": 0,
+    "connection": {
+      "effectiveType": "4g",
+      "rtt": 100,
+      "downlink": 1.5,
+      "saveData": false
+    },
+    "chromeKeys": [
+      "loadTimes",
+      "csi",
+      "app"
+    ],
+    "notification": "default",
+    "screen": {
+      "w": 800,
+      "h": 600,
+      "aw": 800,
+      "ah": 600,
+      "colorDepth": 24,
+      "pixelDepth": 24,
+      "orientation": "landscape-primary"
+    },
+    "window": {
+      "iw": 1280,
+      "ih": 800,
+      "ow": 1280,
+      "oh": 800,
+      "sx": 0,
+      "sy": 0,
+      "dpr": 1
+    },
+    "focus": true,
+    "visibility": "visible",
+    "fonts": {
+      "Microsoft YaHei": true,
+      "Segoe UI": true,
+      "Arial": true,
+      "SimSun": true,
+      "Times New Roman": true,
+      "Consolas": true
+    },
+    "webgl": {
+      "ok": true,
+      "vendor": "Google Inc. (Intel)",
+      "renderer": "ANGLE (Intel, Intel(R) Arc(TM) Graphics (0x00007D55) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "version": "WebGL 1.0 (OpenGL ES 2.0 Chromium)"
+    }
+  },
+  "cdp": {
+    "stackGetterHits": 0,
+    "debuggerMs": 0.1
+  },
+  "input": {
+    "count": 64,
+    "trusted": 64,
+    "moves": 31,
+    "movesWithCoalesced": 31,
+    "coalescedMax": 1,
+    "rawUpdates": 31,
+    "pointerType": "mouse",
+    "pressure": 0,
+    "sourceCapabilities": true,
+    "screenDelta": 620,
+    "clientDelta": 620
+  },
+  "checks": [
+    {
+      "klass": "A",
+      "name": "userAgent",
+      "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Headless…",
+      "verdict": "tell",
+      "fix": "headed",
+      "note": "UA 里直接写着 HeadlessChrome"
+    },
+    {
+      "klass": "A",
+      "name": "userAgentData.brands",
+      "value": "Chromium,Not-A.Brand",
+      "verdict": "pass",
+      "fix": "headed",
+      "note": "Client Hints 与 UA 是否自洽"
+    },
+    {
+      "klass": "A",
+      "name": "navigator.plugins",
+      "value": "5 个（PDF Viewer / Chrome PDF Viewer / Chromium PDF Viewer / Microsoft Edge PDF Viewer / WebKit built-in PDF）",
+      "verdict": "pass",
+      "fix": "headed",
+      "note": "正常 Chrome 至少有 PDF 相关插件"
+    },
+    {
+      "klass": "A",
+      "name": "WebGL renderer",
+      "value": "ANGLE (Intel, Intel(R) Arc(TM) Graphics (0x00007D55) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "verdict": "pass",
+      "fix": "headed",
+      "note": "软件渲染通常意味着 headless 或没有 GPU 环境"
+    },
+    {
+      "klass": "A",
+      "name": "窗口外框 vs 视口",
+      "value": "outer 1280×800 / inner 1280×800",
+      "verdict": "tell",
+      "fix": "headed",
+      "note": "没有窗口装饰（真实窗口 outer 通常大于 inner）"
+    },
+    {
+      "klass": "A",
+      "name": "屏幕尺寸",
+      "value": "800×600（avail 800×600）",
+      "verdict": "tell",
+      "fix": "headed",
+      "note": "screen 不大于视口，说明是虚拟显示或 headless 默认值"
+    },
+    {
+      "klass": "A",
+      "name": "窗口位置",
+      "value": "0,0",
+      "verdict": "note",
+      "fix": "headed",
+      "note": "左上角(0,0)是启动参数写死的，真实用户窗口位置通常是随机的"
+    },
+    {
+      "klass": "A",
+      "name": "常见字体",
+      "value": "全部存在（6 项）",
+      "verdict": "pass",
+      "fix": "headed",
+      "note": "字体集合跟着宿主系统走，headless 与有头是一致的"
+    },
+    {
+      "klass": "A",
+      "name": "Notification.permission",
+      "value": "default",
+      "verdict": "pass",
+      "fix": "headed",
+      "note": "headless 的默认值经常不是 default"
+    },
+    {
+      "klass": "A",
+      "name": "navigator.webdriver",
+      "value": "false",
+      "verdict": "pass",
+      "fix": "flag",
+      "note": "v0.6 起由启动开关关闭"
+    },
+    {
+      "klass": "A",
+      "name": "document.hasFocus()",
+      "value": "true",
+      "verdict": "pass",
+      "fix": "headed",
+      "note": "有头窗口更容易拿到真焦点"
+    },
+    {
+      "klass": "A",
+      "name": "visibilityState",
+      "value": "visible",
+      "verdict": "pass",
+      "fix": "headed",
+      "note": "headless 默认 visible；被最小化或后台才是 hidden"
+    },
+    {
+      "klass": "A",
+      "name": "chrome 全局对象",
+      "value": "loadTimes,csi,app",
+      "verdict": "note",
+      "fix": "none",
+      "note": "只记录原始值"
+    },
+    {
+      "klass": "A",
+      "name": "硬件倾向",
+      "value": "cores=22 memory=32 touch=0",
+      "verdict": "note",
+      "fix": "none",
+      "note": "这些来自宿主机器，headless 与有头一致"
+    },
+    {
+      "klass": "A",
+      "name": "网络信息",
+      "value": "rtt=100 downlink=1.5 type=4g",
+      "verdict": "note",
+      "fix": "none",
+      "note": "由真实网络决定，与输入层无关"
+    },
+    {
+      "klass": "B",
+      "name": "事件 isTrusted 比例",
+      "value": "64/64",
+      "verdict": "pass",
+      "fix": "os",
+      "note": "CDP 输入走的是浏览器输入管线；OS 输入也是"
+    },
+    {
+      "klass": "B",
+      "name": "pointerrawupdate",
+      "value": "31",
+      "verdict": "pass",
+      "fix": "os",
+      "note": "高频原始更新"
+    },
+    {
+      "klass": "B",
+      "name": "带 coalesced 的移动",
+      "value": "31/31（max 1）",
+      "verdict": "pass",
+      "fix": "os",
+      "note": "真实输入由合成器合并；CDP 也已经产生合并事件"
+    },
+    {
+      "klass": "B",
+      "name": "screenX 增量 vs clientX 增量",
+      "value": "620 / 620",
+      "verdict": "pass",
+      "fix": "os",
+      "note": "页面对屏幕坐标的可校验关系"
+    },
+    {
+      "klass": "B",
+      "name": "pointerType / pressure",
+      "value": "mouse / 0",
+      "verdict": "pass",
+      "fix": "os",
+      "note": "鼠标事件应有 mouse 类型与默认压力"
+    },
+    {
+      "klass": "B",
+      "name": "sourceCapabilities 是否存在",
+      "value": "true",
+      "verdict": "note",
+      "fix": "os",
+      "note": "只有触摸事件才带 sourceCapabilities；鼠标事件带它反而是破绽"
+    },
+    {
+      "klass": "C",
+      "name": "console 序列化触发 stack getter",
+      "value": "0 次",
+      "verdict": "pass",
+      "fix": "cdp",
+      "note": "我们当前的 Runtime.enable 没有触发它（或已被延迟）"
+    },
+    {
+      "klass": "C",
+      "name": "debugger 语句暂停耗时",
+      "value": "0.1ms",
+      "verdict": "pass",
+      "fix": "cdp",
+      "note": "只有 Debugger 域开启才会真的暂停"
+    }
+  ],
+  "sites": [
+    {
+      "name": "sannysoft",
+      "url": "https://bot.sannysoft.com/",
+      "text": "Intoli.com tests + additions\nTest Name\tResult\nUser Agent\n(Old)\n\tMozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36\nWebDriver\n(New)\n\tmissing (passed)\nWebDriver Advanced\tpassed\nChrome\n(New)\n\tpresent (passed)\nPermissions\n(New)\n\tprompt\nPlugins Length\n(Old)\n\t5\nPlugins is of type PluginArray\tpassed\nLanguages\n(Old)\n\tzh-CN,zh\nWebGL Vendor\tGoogle Inc. (Intel)\nWebGL Renderer\tANGLE (Intel, Intel(R) Arc(TM) Graphics (0x00007D55) Direct3D11 vs_5_0 ps_5_0, D3D11)\nBroken Image Dimensions\t16x16\nFingerprint Scanner tests\nPHANTOM_UA\tok\t\n{\n     \"userAgent\": \"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36\"\n}\n\nPHANTOM_PROPERTIES\tok\t\n{\n     \"attributesFound\": [\n          false,\n          false,\n          false\n     ]\n}\n\nPHANTOM_ETSL\tok\t\n{\n     \"etsl\": 33\n}\n\nPHANTOM_LANGUAGE\tok\t\n{\n     \"languages\": [\n          \"zh-CN\",\n          \"zh\"\n     ]\n}\n\nPHANTOM_WEBSOCKET\tok\t\n{}\n\nMQ_SCREEN\tok\t\n{}\n\nPHANTOM_OVERFLOW\tok\t\n{\n     \"depth\": 9544,\n     \"errorMessage\": \"Maximum call stack size exceeded\",\n     \"errorName\": \"RangeError\",\n     \"errorStacklength\": 846\n}\n\nPHANTOM_WINDOW_HEIGHT\tok\t\n{\n     \"wInnerHeight\": 800,\n     \"wOuterHeight\": 800,\n     \"wOuterWidth\": 1280,\n     \"wInnerWidth\": 1280,\n     \"wScreenX\": 0,\n     \"wPageXOffset\": 0,\n     \"wPageYOffset\": 0,\n     \"cWidth\": 1249,\n     \"cHeight\": 1849,\n     \"sWidth\": 800,\n     \"sHeight\": 600,\n     \"sAvailWidth\": 800,\n     \"sAvailHeight\": 600,\n     \"sColorDepth\": 24,\n     \"sPixelDepth\": 24,\n     \"wDevicePixelRatio\": 1\n}\n\nHEADCHR_UA\tFAIL\t\n{\n     \"userAgent\": \"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36\"\n}\n\nHEADCHR_CHROME_OBJ\tok\t\n{}\n\nHEADCHR_PERMISSIONS\tok\t\n{}\n\nHEADCHR_PLUGINS\tok\t\n{\n     \"plugins\": [\n          \"PDF Viewer::Portable Document Format::internal-pdf-viewer::__application/pdf~pdf~Portable Document Format,text/pdf~pdf~Portable Document Format\",\n          \"Chrome PDF Viewer::Portable Document Format::internal-pdf-viewer::__application/pdf~pdf~Portable Document Format,text/pdf~pdf~Portable Document Format\",\n          \"Chromium PDF Viewer::Portable Document Format::internal-pdf-viewer::__application/pdf~pdf~Portable Document Format,text/pdf~pdf~Portable Document Format\",\n          \"Microsoft Edge PDF Viewer::Portable Document Format::internal-pdf-viewer::__application/pdf~pdf~Portable Document Format,text/pdf~pdf~Portable Document Format\",\n          \"WebKit built-in PDF::Portable Document Format::internal-pdf-viewer::__application/pdf~pdf~Portable Document Format,text/pdf~pdf~Portable Document Format\"\n     ]\n}\n\nHEADCHR_IFRAME\tok\t\n{}\n\nCHR_DEBUG_TOOLS\tok\t\n{}\n\nSELENIUM_DRIVER\tok\t\n{\n     \"attributesFound\": [\n          false,\n          false,\n          false,\n          false,\n          false,\n          false,\n          false,\n          false,\n          false,\n          false,\n          false,\n          false,\n          false,\n          false,\n          false,\n          false,\n          false\n     ]\n}\n\nCHR_BATTERY\tok\t\n{}\n\nCHR_MEMORY\tFAIL\t\n{}\n\nTRANSPARENT_PIXEL\tok\t\n{\n     \"0\": 0,\n     \"1\": 0,\n     \"2\": 0,\n     \"3\": 0\n}\n\nSEQUENTUM\tok\t\n{}\n\nVIDEO_CODECS\tok\t\n{\n     \"h264\": \"probably\"\n}\nSome details\nnavigator.cookieEnabled\ttrue\nnavigator.doNotTrack\tnull\nnavigator.msDoNotTrack\tundefined\nnavigator.sendBeacon\t\nnavigator.cookieEnabled\ttrue\nnavigator.userAgent\tMozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36\nnavigator.appName\tNetscape\nnavigator.vendor\tGoogle Inc.\nnavigator.appCodeName\tMozilla\nnavigator.getUserMedia\t\nnavigator.sayswho\tundefined\nnavigator.javaEnabled\tfalse\nnavigator.plugins\t{\"0\":{\"0\":{},\"1\":{}},\"1\":{\"0\":{},\"1\":{}},\"2\":{\"0\":{},\"1\":{}},\"3\":{\"0\":{},\"1\":{}},\"4\":{\"0\":{},\"1\":{}}}\nscreen.width\t800\nscreen.height\t600\nscreen.colorDepth\t24\nnavigator.language\tzh-CN\nnavigator.loadPurpose\tundefined\nnavigator.platform\tWin32\nnavigator.mediaDevices\taudioinput: id =\nvideoinput: id =\naudiooutput: id =\n\nnavigator.getBattery details\tCharging: true\nLevel: 0.99\nCanvas1\t\nHash: -1612301082\n\nCanvas2\t\nHash: -1612301082\n\nCanvas3 (iframe sandbox)\t\nHash: -1612301082\n\nCanvas4 (iframe sandbox)\t\nHash: -1612301082\n\nCanvas5 (iframe)\t\nHash: -1612301082\nFp-collect info\n{\n     \"plugins\": [\n          \"PDF Viewer::Portable Document Format::internal-pdf-viewer::__application/pdf~pdf~Portable Document Format,text/pdf~pdf~Portable Document Format\",\n          \"Chrome PDF Viewer::Portable Document Format::internal-pdf-viewer::__application/pdf~pdf~Portable Document Format,text/pdf~pdf~Portable Document Format\",\n          \"Chromium PDF Viewer::Portable Document Format::internal-pdf-viewer::__application/pdf~pdf~Portable Document Format,text/pdf~pdf~Portable Document Format\",\n          \"Microsoft Edge PDF Viewer::Portable Document Format::internal-pdf-viewer::__application/pdf~pdf~Portable Document Format,text/pdf~pdf~Portable Document Format\",\n          \"WebKit built-in PDF::Portable Document Format::internal-pdf-viewer::__application/pdf~pdf~Portable Document Format,text/pdf~pdf~Portable Document Format\"\n     ],\n     \"mimeTypes\": [\n          \"Portable Document Format~~application/pdf~~pdf\",\n          \"Portable Document Format~~text/pdf~~pdf\"\n     ],\n     \"userAgent\": \"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36\",\n     \"platform\": \"Win32\",\n     \"languages\": [\n          \"zh-CN\",\n          \"zh\"\n     ],\n     \"screen\": {\n          \"wInnerHeight\": 800,\n          \"wOuterHeight\": 800,\n          \"wOuterWidth\": 1280,\n          \"wInnerWidth\": 1280,\n          \"wScreenX\": 0,\n          \"wPageXOffset\": 0,\n          \"wPageYOffset\": 0,\n          \"cWidth\": 1249,\n          \"cHeight\": 1849,\n          \"sWidth\": 800,\n          \"sHeight\": 600,\n          \"sAvailWidth\": 800,\n          \"sAvailHeight\": 600,\n          \"sColorDepth\": 24,\n          \"sPixelDepth\": 24,\n          \"wDevicePixel",
+      "title": "Antibot",
+      "screenshot": "fingerprint-sannysoft-headless.png",
+      "bytes": 431124
+    },
+    {
+      "name": "creepjs",
+      "url": "https://abrahamjuliot.github.io/creepjs/",
+      "text": "FP ID: 1038e9cdd3934858b575d2581140dafd2f54495adcb75024ed9e5afbc9d57f88\nFuzzy: 8040bdbc0d2a84c5bf373cfefdef3da8ff96e3344f1e086edf9f000000000000\n3377.60 ms\nWebRTC754ac4b1\nhost connection:\ncandidate:2802149749 1 udp 2113937151 cf17bc67-c21f-4fce-88a0-19a4f4bf5627.local 61145 typ host generation 0 ufrag W6e5 network-cost 999\nfoundation/ip:\ntype & base ip: 2802149749\nip: 14.155.97.45\nsdp capabilities: 1a102bd1\nstun connection:\ncandidate:4288541267 1 udp 1677729535 14.155.97.45 3267 typ srflx raddr 0.0.0.0 rport 0 generation 0 ufrag W6e5 network-cost 999\ndevices (3):\nmic, audio, webcam\n17.10ms\nTimezone4926af6a\n香港标准时间\nAsia, Hong Kong\n-27028712202000\n-480\n5.00ms\nIntlcc169507\nzh-CN\n七月 香港标准时间\n美国英语\n2100万\n明年\n0或1\nother\n16.40ms\nHeadless2c9304df\nchromium: true\n31% like headless: eea7f026\n67% headless: f49f2dad\n0% stealth: 0c019315\nplatform hints:\nArial,\"Microsoft YaHei UI\"\n0:73:100:91:91\n\n0.80ms\nResistanceeb6b354a\nprivacy: unknown\nsecurity: unknown\nmode: unknown\nextension: unknown\n801.90ms\nServiceWorkerGlobalScope\nWorkerc8d45825\nlang/timezone:\nzh-CN (1美元)\nAsia/Hong_Kong (-480)\nconfidence: moderate\ngpu:\nGoogle Inc. (Intel)\nANGLE (Intel, Intel(R) Arc(TM) Graphics (0x00007D55) Direct3D11 vs_5_0 ps_5_0, D3D11)\nuserAgent:\nMozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36\ndevice:\nWindows (Win32)\nWindows 10 (64-bit)\ncores: 22, ram: 32\nuserAgentData:\nChromium 157 (157.0.8103.38)\nWindows 11 [19.0.0] x86_64\n44.80ms\nWebGLb61ad5e4\nimages:904c7d2d\npixels:4d4a8b8b\nparams (78): 90f1d8b0\nexts (67): 096fe525\ngpu:\nconfidence: moderate\nGoogle Inc. (Intel)\nANGLE (Intel, Intel(R) Arc(TM) Graphics (0x00007D55) Direct3D11 vs_5_0 ps_5_0, D3D11)\n0.00ms\nScreenb0313e03\n...screen: 800 x 600\n....avail: 800 x 600\ntouch: false\ndepth: 24|24\nviewport:\n1280\n1280\n1265\n800\n800\n800\nbrowser\nlandscape\nlandscape-primary\n1\n434.70ms\nCanvas 2d4bf48c66\ndata: 3d4e6822\nrendering:\ntextMetrics:\n0.010083626708984376\n😀🤵‍♂️♨...▪❣❄\n181.10ms\nFontsbd49bd8d\nload (13/51): Like undefined\napps: unsupported\n\"Cambria Math\", \"Ink Free\", \"Javanese Text\", \"Leelawadee UI\", \"Lucida Console\", \"MS Outlook\", \"Myanmar Text\", \"Nirmala UI\", \"Segoe Fluent Icons\", \"Segoe MDL2 Assets\", \"Segoe UI Emoji\", Bahnschrift, Gadugi\n\n0.02369484\n😀👨‍👩‍👧‍👦©™◼\n3.30ms\nDOMRect1d4eb14a\nelems A: 0.24583372172851561\nelems B: 0.24583372172851561\nrange A: 0.24583372172851561\nrange B: 0.24583372172851561\n0.023718509063720705\n😀👨‍👩‍👧‍👦©™◼\n103.40ms\nSVGRect43f113b0\nbBox: 0.0707875\nchar: 0.033860069274902344\nsubs: 0.027460067749023438\ntext: 0.027460067749023438\n0.010394303741455078\n😀👨‍👩‍👧‍👦©™◼\n277.00ms\nAudiod0c60a78\nsum: 124.04347776696522\ngain: -20.538288116455078\nfreq: 164539.10744857788\ntime: 502.59992877283\ntrap: 0.4253197678264782\nunique: 4735\ndata:f5d91537\ncopy:f5d91537\nvalues: dfc44fc6\n0.40ms\nSpeechcef9d2cd\nlocal (3): 20ff0a91\nremote (0): unsupported\nlang (1): zh-CN\ndefault:\nMicrosoft Huihui - Chinese (Simplified, PRC) [zh-CN]\n1.00ms\nMediad0ec3aa6\nmimes (10/12): 91101bd8\n10.20ms\nFeatures: 113-115+\nJS/DOM: df08a511 (v114-115)\nCSS: 379baeb6 (v114-115)\nWindow: eaef5763 (v113-115)\n6.20ms\nCSS Media Queries1c00518e\n@media: f73d6ae7\nmatchMedia: f73d6ae7\ntouch device: unknown\nscreen query: 800 x 600\n8.50ms\nComputed Stylee405aa71\nkeys (1410): 2bcab075\nsystem styles: 7a6e8ee1\n0.70ms\nMathcf16cf40\nresults: details\n1.80ms\nError92b51d39\nresults: details\n0.70ms\nWindow2fd10f19\nkeys (1233): details\n0.10ms\nHTMLElement74aeac0b\nkeys (369): details\n2491.40ms\nNavigator17543f60\nproperties (70): 5c3b357c\ndnt: null\ngpc: unsupported\nlang: zh-CN, zh (zh-CN)\nmimeTypes (2): 11003d7c\npermissions (6): b02221aa\nplugins (5): 6488a554\nvendor: Google Inc.\nwebgpu: f0c8b001\nuserAgentData:\nChromium 157 (157.0.8103.38)\nWindows 11 [19.0.0] x86_64\ndevice:\nWindows (Win32)\nWindows 10 (64-bit)\ncores: 22, ram: 32, touch: 0, bluetooth\nua parsed: Chrome 157\nuserAgent:\nMozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36\nappVersion:\n5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36\nStatus9251d567\nnetwork:\nrtt: 250, downlink: 1.35\neffectiveType: 3g\nsaveData: false\nbattery:\nlevel: 99%\ncharging: true\ncharge time: discharging\ndischarge time: charging\navailable:\nstorage: 10GB\n[10737418240]\nmemory: 4.09GB\n[4395630592]\ntiming res:\n0.09999996423721313\n0.10000002384185791\nstack: 17776\nTests\nWorkers\nIframes\nFonts\nTimezone\nWindow Version\nScreen\nPrototype\nDOMRect\nEmojis\nMath\nMachine\nChrome Extensions\nJS Proxy",
+      "title": "CreepJS",
+      "screenshot": "fingerprint-creepjs-headless.png",
+      "bytes": 135523
+    }
+  ]
+}
