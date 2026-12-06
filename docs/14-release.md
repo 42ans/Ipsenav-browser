@@ -4,7 +4,7 @@
 > 结论：必须有 GitHub + npm（两个包，顺序固定）；插件市场（awesome-dsh-plugin 列表）建议投；
 > DSH 插件索引可选；Chrome 应用商店不做。
 >
-> 版本基线：核心 `ipsenav-browser-core@0.22.0`、插件 `dsh-plugin-ipsenav-browser@0.10.0`。
+> 版本基线：核心 `ipsenav-browser-core@0.22.1`、插件 `dsh-plugin-ipsenav-browser@0.10.1`。
 > 账号 `42ans`（GitHub 与 npm 同名，显示名 `42ANS WORKSHOP`），仓库 `42ans/Ipsenav-browser`。
 > 仓库是 **monorepo**：根目录是核心包，`plugins/dsh-plugin-ipsenav-browser/` 是 DSH 插件。分成两个仓库的
 > 代价与「为什么不分」见 [本文第九节](#九为什么不拆成两个仓库)。
@@ -57,7 +57,7 @@ git status --short                   # 确认没有把 .ipsenav/ 、out/ 、node
 
 `npm pack --dry-run` 要看到的关键项：
 
-- 根包：**79 文件 / 约 196 KB**；有 `src/`、`fixtures/`、`extensions/`、`scripts/`、`runtime.json`、`README.md`、`LICENSE`；
+- 根包：**79 文件 / 约 190 KB**；有 `src/`、`fixtures/`、`extensions/`、`scripts/`、`runtime.json`、`README.md`、`LICENSE`；
   **没有** `docs/`（整个目录不发布）、`.ipsenav/`、`test/`。README 里的文档链接已改成 GitHub 绝对 URL，npm 页面上点得开。
 - 插件包：**26 文件 / 约 56 KB**；有 `index.js`、`client.js`、`cordis.patch.yml`、`locale/{zh,en}.json`、`icon.svg`、`skills/`；
   **没有** `package-lock.json`、`node_modules/`。
@@ -156,8 +156,8 @@ cd -
 ### 3. 验一下
 
 ```bash
-npm view ipsenav-browser-core version            # 0.22.0
-npm view dsh-plugin-ipsenav-browser version      # 0.10.0
+npm view ipsenav-browser-core version            # 0.22.1
+npm view dsh-plugin-ipsenav-browser version      # 0.10.1
 npx --yes --package ipsenav-browser-core ipsenav doctor
 ```
 
