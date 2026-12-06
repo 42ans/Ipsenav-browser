@@ -14,6 +14,9 @@ Ipsenav：给 LLM 的人类等价浏览器 I/O 层。两个包：
 
 插件把 core 声明成依赖，运行时按「设置页核心目录 → `IPSENAV_DSH_REPO` → 随插件安装的 core → 同仓库的 core」解析。
 
+`market/index.json` 是给 DSH「发现」用的插件索引（配 `market/icons/`，不进 npm 包），发完插件跑
+`node market/build.mjs` 刷新版本；细节见 [`docs/14-release.md`](docs/14-release.md) 第七节。
+
 ## 先跑起来
 
 ```bash
@@ -57,6 +60,9 @@ cd plugins/dsh-plugin-ipsenav-browser && npm publish --userconfig "$env:TEMP\ips
 # 5. 验产物（不要只看发布提示）
 npm view <pkg> dist-tags.latest
 npm view <pkg> dist.tarball     # 这个 URL 要能下载
+
+# 6. 刷插件索引（只改插件版本时也要跑）
+node market/build.mjs && node market/build.mjs --check
 ```
 
 发布账号与凭据在本机（不写进仓库）：GitHub `42ans`（`gh` 已登录）、npm `42ans`（发布需要 2FA 或带 Bypass 2FA 的

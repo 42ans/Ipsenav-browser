@@ -1,0 +1,24 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!--
+    Ipsenav browser plugin icon (original artwork).
+    A browser window with a pointer: the agent observes the page and acts on it,
+    while the session behind it belongs to the user.
+  -->
+  <defs>
+    <linearGradient id="ipsenav-browser-stroke" x1="8" y1="8" x2="27" y2="26" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#86B8F5" />
+      <stop offset="1" stop-color="#5269E1" />
+    </linearGradient>
+    <mask id="ipsenav-browser-knockout" maskUnits="userSpaceOnUse" x="0" y="0" width="36" height="36">
+      <rect width="36" height="36" fill="#fff" />
+      <path d="M16.5 13.5 L27.5 20.7 L22.9 21.4 L25.5 26.1 L23.4 27.4 L20.9 22.7 L18.1 24.9 Z" fill="#000" stroke="#000" stroke-width="2.4" stroke-linejoin="round" />
+    </mask>
+  </defs>
+  <g mask="url(#ipsenav-browser-knockout)">
+    <rect x="6.5" y="7.5" width="21" height="18.5" rx="3.2" stroke="url(#ipsenav-browser-stroke)" stroke-width="2.2" />
+    <path d="M6.5 13.2h21" stroke="url(#ipsenav-browser-stroke)" stroke-width="2.2" />
+    <circle cx="10" cy="10.35" r="1.05" fill="#86B8F5" />
+    <circle cx="13.4" cy="10.35" r="1.05" fill="#86B8F5" />
+  </g>
+  <path d="M16.5 13.5 L27.5 20.7 L22.9 21.4 L25.5 26.1 L23.4 27.4 L20.9 22.7 L18.1 24.9 Z" fill="url(#ipsenav-browser-stroke)" stroke="url(#ipsenav-browser-stroke)" stroke-width="1.2" stroke-linejoin="round" />
+</svg>

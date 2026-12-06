@@ -1,0 +1,76 @@
+{
+  "format": 1,
+  "title": {
+    "en": "Ipsenav",
+    "zh": "Ipsenav"
+  },
+  "description": {
+    "en": "Browser automation plugins from 42ANS Workshop: a real Chrome driven by DSH, with faithful fingerprint emulation and human-like input.",
+    "zh": "42ANS Workshop 发布的浏览器自动化插件：让 DSH 操作真实 Chrome，指纹仿真、拟人输入。"
+  },
+  "metadata": {
+    "categories": {
+      "browser": {
+        "title": {
+          "en": "Browser",
+          "zh": "浏览器"
+        }
+      }
+    }
+  },
+  "plugins": [
+    {
+      "name": "dsh-plugin-ipsenav-browser",
+      "title": {
+        "en": "Ipsenav Browser",
+        "zh": "Ipsenav 浏览器"
+      },
+      "description": {
+        "en": "Drives a real Chrome from DSH: observe, click, fill, screenshot, record, use extensions and keep logins. Faithful fingerprint emulation and human-like input and timing.",
+        "zh": "让 DSH 操作真实 Chrome：观察、点击、填表、截图、录屏、扩展与持久登录态。指纹仿真，输入与时序拟人。"
+      },
+      "icon": "icons/ipsenav.svg",
+      "author": "42ANS WORKSHOP",
+      "homepage": "https://www.42ans.com/ipsenav",
+      "repository": {
+        "url": "https://github.com/42ans/Ipsenav-browser",
+        "directory": "plugins/dsh-plugin-ipsenav-browser"
+      },
+      "metadata": {
+        "category": "browser",
+        "keywords": [
+          "browser",
+          "chrome",
+          "automation",
+          "screenshot",
+          "recording",
+          "fingerprint",
+          "human-like",
+          "login"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.10.1",
+          "publishTimestamp": 1796537904,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.5 <0.3.0"
+          }
+        },
+        {
+          "version": "0.10.0",
+          "publishTimestamp": 1796536971,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.5 <0.3.0"
+          }
+        }
+      ]
+    }
+  ]
+}

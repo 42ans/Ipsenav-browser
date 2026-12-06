@@ -2,7 +2,7 @@
 
 > 本文回答三件事：**发到哪几个平台**、**每个平台传什么**、**按什么顺序传**。
 > 结论：必须有 GitHub + npm（两个包，顺序固定）；插件市场（awesome-dsh-plugin 列表）建议投；
-> DSH 插件索引可选；Chrome 应用商店不做。
+> DSH 插件索引已就位（仓库 `market/`）；Chrome 应用商店不做。
 >
 > 版本基线：核心 `ipsenav-browser-core@0.22.1`、插件 `dsh-plugin-ipsenav-browser@0.10.1`。
 > 账号 `42ans`（GitHub 与 npm 同名，显示名 `42ANS WORKSHOP`），仓库 `42ans/Ipsenav-browser`。
@@ -16,7 +16,7 @@
 | **GitHub** | 整个仓库（源码 + 文档 + 两个 `.tgz` 附件） | 别人能不能读代码、报 issue；插件索引与市场条目里的「源代码」链接 | ✅ |
 | **npm** | `ipsenav-browser-core`、`dsh-plugin-ipsenav-browser` 两个包 | `npm i -g` / `npx` 能不能装；`dsh plugin add` 能不能一条命令装完 | ✅（两个都要） |
 | **插件市场**（awesome-dsh-plugin 列表） | 一个 YAML 条目，提 PR | 在 `dsh-market` 与 awesome 页面里能不能被搜到、一键装 | ⬜ 建议投 |
-| **DSH 插件索引** | 一个 `index.json` + 图标，放 GitHub Pages | DSH「发现」标签页里能不能搜到；不做也照样能用 `dsh plugin add` | ⬜ 可选 |
+| **DSH 插件索引** | 一个 `index.json` + 图标（仓库 `market/`） | DSH「发现」标签页里能不能搜到；不做也照样能用 `dsh plugin add` | ✅ 已写（第七节） |
 | **Chrome 应用商店** | `extensions/login-export` | 导出日常 Chrome 登录态的那个辅助扩展，用户手动「加载已解压的扩展程序」也能用 | ❌ 不做 |
 
 不上架商店的理由：那个扩展只服务一个可选动作（把已登录站点的 cookie 导出来），
@@ -24,7 +24,7 @@
 
 ## 二、顺序：core 先，插件后
 
-插件的 `dependencies` 里写着 `"ipsenav-browser-core": "^0.22.0"`。npm 上没有 core 时，
+插件的 `dependencies` 里写着 `"ipsenav-browser-core": "^0.22.1"`。npm 上没有 core 时，
 `npm i dsh-plugin-ipsenav-browser` 会直接解析失败，DSH 那边表现为「装不上」而不是「装上了跑不起来」——
 这是刻意的：把失败放在安装期，而不是运行期。
 
@@ -33,7 +33,7 @@
 2. npm publish ipsenav-browser-core （插件依赖它）
 3. npm publish dsh-plugin-ipsenav-browser
 4. GitHub 打 tag、发 Release 附 tgz  （可选，但建议：给不能用 npm 的人一条路）
-5. （可选）提交插件索引、开 Pages
+5. 插件索引随仓库走（`market/`），推上 main 就能用；开 Pages 可选
 6. （建议）仓库满 1 天后，向 awesome-dsh-plugin 提 PR
 ```
 
@@ -244,68 +244,74 @@ gh pr create --title "Add 42ans/Ipsenav-browser" --body "新增浏览器插件�
 - 官方 `@deepseek-ai/*` 包建议声明为 `peerDependencies` 而不是 `dependencies`；我们目前把
   `@deepseek-ai/schemastery` 放在 `dependencies`，投 PR 前要先确认运行时能否从 DSH 解析到——**这一条待验证**。
 
-## 七、DSH 插件索引（可选）
+## 七、DSH 插件索引
 
 DSH 不内置任何索引源，也**没有第三方提交入口**——所谓"上架"就是自己写一个 JSON 放进静态主机，
 用户在「发现」里填这个 URL。
 
-### 1. 写索引文件
+格式依据是本机安装的 DSH 自带的 `docs/user/guide/plugin-market.zh.md`，以及它自己的校验器
+`@deepseek-ai/dsh-plugin-market-index`（0.2.2-rc.5）：违反任何一条规则时 DSH 会**拒绝整份索引**，
+并在「管理索引源…」里指出违规值的 JSON 路径。
 
-放在仓库的 `market/index.json`，图标放 `market/icons/`（相对路径按索引 URL 解析）：
+### 1. 文件
 
-```json
-{
-  "format": 1,
-  "title": { "en": "Ipsenav", "zh": "Ipsenav" },
-  "plugins": [
-    {
-      "name": "dsh-plugin-ipsenav-browser",
-      "title": { "en": "Ipsenav Browser", "zh": "Ipsenav 浏览器" },
-      "description": {
-        "en": "Drive a real Chrome from DSH with faithful fingerprint emulation and human-like input: observe, act, screenshot, record, extensions, persistent logins.",
-        "zh": "让 DSH 操作真实 Chrome：指纹仿真与拟人输入，观察、操作、截图、录屏、扩展与持久登录态。"
-      },
-      "icon": "icons/ipsenav.svg",
-      "author": "42ANS WORKSHOP",
-      "homepage": "https://github.com/42ans/Ipsenav-browser#readme",
-      "repository": {
-        "url": "https://github.com/42ans/Ipsenav-browser",
-        "directory": "plugins/dsh-plugin-ipsenav-browser"
-      },
-      "versions": [
-        {
-          "version": "0.10.0",
-          "publishTimestamp": 1796600000,
-          "source": { "type": "npm" },
-          "engines": { "dsh": ">=0.2.2-rc.5 <0.3.0" }
-        }
-      ]
-    }
-  ]
-}
+```
+market/
+  index.json          索引本体（UTF-8 JSON，format 1）
+  icons/ipsenav.svg   图标，与插件包 icon.svg 同一份
+  build.mjs           刷新版本用；不进 npm 包
 ```
 
-- `publishTimestamp` 是 Unix **秒**，取 npm 上 `npm view dsh-plugin-ipsenav-browser time.0.10.0` 的值换算，
-  不要照抄示例里的数字。
-- `engines.dsh` 与包内 `engines.dsh` 保持一致；DSH 安装时会再查一次。
-- `description` 的对象必须含 `en`，`zh` 可选。图标也可以用 base64 内联，但控制在 32 KiB 内。
+`market/` 不在根 `package.json` 的 `files` 里，所以不进 npm 包（`npm pack --dry-run` 仍是 79 文件）。
 
-### 2. 让它可访问
+### 2. 这份索引写了什么
 
-两种都行，任选：
+| 字段 | 写的值 | 规则 |
+|---|---|---|
+| `format` | `1` | 只能是 1 |
+| `title`、`description` | `{en, zh}` | 本地化文本；**对象必须含 `en`** |
+| `metadata.categories` | `browser` | 插件用 `metadata.category: "browser"` 引用，**必须先在此声明**，否则是 undeclared id |
+| `icon` | `icons/ipsenav.svg` | 相对路径按索引 URL 解析；跨源的绝对 URL 必须 `https:` |
+| `repository.directory` | `plugins/dsh-plugin-ipsenav-browser` | 带子目录，才指向 monorepo 里那个包 |
+| `versions[].publishTimestamp` | Unix **秒** | 整数秒，不是毫秒 |
+| `versions[].engines.dsh` | `>=0.2.2-rc.5 <0.3.0` | 与插件 `package.json` 的 `engines.dsh` 一致；安装时 DSH 会再查一次 |
 
-- **GitHub Pages**：仓库 Settings → Pages → Source 选 `main` / root → 地址是
-  `https://42ans.github.io/Ipsenav-browser/market/index.json`。
-- **jsDelivr 镜像**（不用开 Pages，推上去就有）：
-  `https://cdn.jsdelivr.net/gh/42ans/Ipsenav-browser@main/market/index.json`。
+列了 `0.10.1` 与 `0.10.0` 两个版本，旧版也能一键装；npm 上的 `0.0.0-stage` 是占位版本，不列。
+
+排序键（`github_stars`、`npm_weekly_downloads`）故意没声明：只有一个插件时默认的「发布时间」排序够用，
+而这两个数字会过期，写上去等于挂一个越来越不准的数。插件多了再声明不迟。
+
+验过：拿上面两个 URL 分别喂给 `parseMarketIndex`，都通过；`icon` 解析成同目录的绝对地址，
+安装参数是 `dsh-plugin-ipsenav-browser@0.10.1`。
+
+### 3. 发版之后刷一次
+
+```bash
+node market/build.mjs          # 按 npm 上的发布时间重写 versions
+node market/build.mjs --check  # 只比较；不一致时退出码 1
+```
+
+脚本只动 `versions`：标题、描述、图标、分类、关键词仍在 `index.json` 里手改。`publishTimestamp` 由脚本
+从 registry 的 `time` 字段换算，不要手写——缩写元数据接口（`application/vnd.npm.install-v1+json`）不带 `time`，
+脚本要的是完整文档。
+
+### 4. 访问地址
+
+推上 `main` 就有，两条都指向同一份文件：
+
+- **jsDelivr 镜像**（当前采用，不用开 Pages）：
+  `https://cdn.jsdelivr.net/gh/42ans/Ipsenav-browser@main/market/index.json`
+- **GitHub Pages**（可选）：仓库 Settings → Pages → Source 选 `main` / root，地址是
+  `https://42ans.github.io/Ipsenav-browser/market/index.json`
 
 要求：UTF-8 JSON、2xx 直出、**不经过重定向**、`https:`（`http:` 的索引谁都能改，DSH 也会警告）。
+jsDelivr 有缓存，刚推上去可能还是旧的，别急着怀疑写错。
 
-### 3. 告诉用户怎么加
+### 5. 告诉用户怎么加
 
 1. 打开 DSH **插件**页，在「实验性插件」里打开**自定义插件索引**。
 2. 「已安装」旁边出现**发现**，点「添加索引源」，填上面那个 URL。
-3. 搜 `Ipsenav`，确认框里核对来源是 npm 包 `dsh-plugin-ipsenav-browser@0.10.0`，再点安装。
+3. 搜 `Ipsenav`，确认框里核对来源是 npm 包 `dsh-plugin-ipsenav-browser@0.10.1`，再点安装。
 
 ## 八、不要上传的东西
 
@@ -361,6 +367,7 @@ npm view dsh-plugin-ipsenav-browser dist-tags.latest              # 0.10.0 且 t
 # 3. 插件市场（仓库满 1 天后）
 #   fork awesome-dsh-plugin/awesome-dsh-plugin，加 data/plugins/42ans__Ipsenav-browser--plugins-dsh-plugin-ipsenav-browser.yml
 
-# 4. 索引（可选）
-#   写好 market/index.json 与 market/icons/ipsenav.svg，推到 main，开 Pages
+# 4. 插件索引：改了插件版本就刷一次
+node market/build.mjs && node market/build.mjs --check
+#   URL: https://cdn.jsdelivr.net/gh/42ans/Ipsenav-browser@main/market/index.json
 ```

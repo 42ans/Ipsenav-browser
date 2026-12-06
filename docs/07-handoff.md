@@ -6,9 +6,13 @@
 
 **Ipsenav：给 LLM 的人类等价浏览器 I/O 层。**
 
-当前状态：**MVP 可运行（v0.22.0，零依赖）**。`src/` 是可执行实现，`docs/` 仍在描述长期方向；两者不一致时，先看 [mvp.md](mvp.md) 的实测，再谈设计。
+当前状态：**MVP 可运行（v0.22.1，零依赖）**。`src/` 是可执行实现，`docs/` 仍在描述长期方向；两者不一致时，先看 [mvp.md](mvp.md) 的实测，再谈设计。
 
 > 对外化（2026-12-06）：**README 改成对外口径 + 新增 `AGENTS.md`**——README 去掉内部版本演进日志、决策编号、文档地图与「推荐阅读顺序」，只留「是什么 / 能力 / 安装 / 快速开始 / 源码结构 / 要求 / 边界 / 术语 / 许可」；`docs/` 与仓库一并公开，但两者都不许出现本机路径、用户名、真实邮箱（已复查）。给 AI 与协作者的一页说明放进仓库根的 `AGENTS.md`（结构、约定、版本与发布、铁律、文档地图），交接细节仍以本文为准。版本升到 core **0.22.1** / 插件 **0.10.1**（README 变了，重发一次让 npm 页面同步）。
+
+> 插件索引（2026-12-06）：`market/index.json` + `market/icons/ipsenav.svg` 已按 DSH 的 format 1 写好并验过
+> （`@deepseek-ai/dsh-plugin-market-index` 的 `parseMarketIndex`），用 jsDelivr 的 `@main` 地址就能被「发现」读到；
+> 发完插件跑 `node market/build.mjs` 刷新版本列表。`market/` 不进 npm 包。见 [14-release.md](14-release.md) 第七节。
 
 > 发布定稿（2026-12-06）：**docs 不进包 + 本机信息清零 + 描述强调仿真与拟人**——两个 `package.json` 的 `files` 去掉 `docs/`（根包 95→**79 文件 / 341→196 KB**，插件 56 KB 不变）；补 `repository`（插件带 `"directory": "plugins/dsh-plugin-ipsenav-browser"`）、`homepage`（`https://www.42ans.com/ipsenav`）与 `bugs`；description 改为强调「Chrome 指纹仿真 + 拟人输入与时序」，插件关键词补 `fingerprint` / `human-like`。仓库里把本机绝对路径、Windows 用户名、npx 缓存哈希这类信息抹成 `<repo>` / `%USERPROFILE%` / `<npx-hash>`，源码注释里对 `docs/` 的引用改成说明原因；用 `git filter-branch` 把历史里同样出现过的路径一并改写后强推。v0.22.0 的 Release 曾包含 `docs/` 的包，已删除并改为重发不含 `docs/` 的 `v0.22.1`（core 79 文件 / 190 KB，插件 26 文件 / 56 KB）。
 
