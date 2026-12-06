@@ -57,8 +57,9 @@ git status --short                   # 确认没有把 .ipsenav/ 、out/ 、node
 
 `npm pack --dry-run` 要看到的关键项：
 
-- 根包：有 `src/`、`runtime.json`、`README.md`、`LICENSE`；**没有** `docs/evidence/`、`.ipsenav/`、`test/`。
-- 插件包：有 `index.js`、`client.js`、`cordis.patch.yml`、`locale/{zh,en}.json`、`icon.svg`、`skills/`；
+- 根包：**79 文件 / 约 196 KB**；有 `src/`、`fixtures/`、`extensions/`、`scripts/`、`runtime.json`、`README.md`、`LICENSE`；
+  **没有** `docs/`（整个目录不发布）、`.ipsenav/`、`test/`。README 里的文档链接已改成 GitHub 绝对 URL，npm 页面上点得开。
+- 插件包：**26 文件 / 约 56 KB**；有 `index.js`、`client.js`、`cordis.patch.yml`、`locale/{zh,en}.json`、`icon.svg`、`skills/`；
   **没有** `package-lock.json`、`node_modules/`。
 
 ## 四、GitHub
@@ -184,8 +185,8 @@ dsh --profile test --dump-config | findstr ipsenav      # 应出现插件那一�
   测试 `test/dsh-plugin.test.js` 有一条断言要求插件依赖等于 `^<核心版本>`，不同步会红。
 - 只改插件：只升插件版本、只发插件。
 - 插件升 major（对齐 DSH 的 `engines.dsh` 变化）时，记得同步更新 `engines.dsh` 和索引里的 `engines.dsh`。
-- 发完 npm 之后，仓库里的 `package.json` 要补 `repository` / `homepage` 字段（指向本仓库），
-  插件市场的 npm 关联就是从这两个字段采集的。
+- 发完 npm 之后不用再补字段了：两个 `package.json` 已经写好 `repository`（插件带 `"directory": "plugins/dsh-plugin-ipsenav-browser"`）、
+  `homepage`（`https://www.42ans.com/ipsenav`）与 `bugs`。插件市场的 npm 关联就是从 `repository` 采集的，缺了就不关联。
 
 ## 六、插件市场（awesome-dsh-plugin 列表）
 
@@ -212,8 +213,8 @@ url: https://github.com/42ans/Ipsenav-browser/tree/main/plugins/dsh-plugin-ipsen
 name: 42ans/Ipsenav-browser#dsh-plugin-ipsenav-browser
 category: browser
 description:
-  en: 'Drives a real Chrome from DSH: observe, click, fill, screenshot, record, extensions and persistent logins.'
-  zh: '让 DSH 操作真实 Chrome：观察、点击、填表、截图、录屏、扩展与持久登录态。'
+  en: 'Drives a real Chrome from DSH with faithful fingerprint emulation and human-like input: observe, click, fill, screenshot, record, extensions and persistent logins.'
+  zh: '让 DSH 操作真实 Chrome：指纹仿真与拟人输入，观察、点击、填表、截图、录屏、扩展与持久登录态。'
 ```
 
 要点：
@@ -261,8 +262,8 @@ DSH 不内置任何索引源，也**没有第三方提交入口**——所谓"�
       "name": "dsh-plugin-ipsenav-browser",
       "title": { "en": "Ipsenav Browser", "zh": "Ipsenav 浏览器" },
       "description": {
-        "en": "Drive a real Chrome from DSH: observe, act, screenshot, record, extensions, persistent logins.",
-        "zh": "让 DSH 操作真实 Chrome：观察、操作、截图、录屏、扩展与持久登录态。"
+        "en": "Drive a real Chrome from DSH with faithful fingerprint emulation and human-like input: observe, act, screenshot, record, extensions, persistent logins.",
+        "zh": "让 DSH 操作真实 Chrome：指纹仿真与拟人输入，观察、操作、截图、录屏、扩展与持久登录态。"
       },
       "icon": "icons/ipsenav.svg",
       "author": "42ANS WORKSHOP",
@@ -311,13 +312,13 @@ DSH 不内置任何索引源，也**没有第三方提交入口**——所谓"�
 | 路径 | 为什么 |
 |---|---|
 | `.ipsenav/` | 运行期状态：下载的 Chromium、`profiles/work` 里的**真实登录 Cookie**、锁文件、临时目录 |
-| `out/` | 评审与构建脚手架（截图、demo 产物），已删；指纹证据在 `docs/evidence/fingerprint/`，只进仓库不进 npm 包 |
+| `out/` | 评审与构建脚手架（截图、demo 产物），已删。 |
+| **`docs/`** | 设计文档只在**仓库**里，**不进 npm 包**（`files` 已去掉 `docs`）。里面有过本机路径记录，公开前已把绝对路径抹成 `<repo>` / `%USERPROFILE%`；README 的文档链接改成 GitHub 绝对 URL，npm 页面上照样点得开 |
 | `node_modules/`、`package-lock.json`（插件内的） | 由 `npm install` 生成；插件包里也不需要 lock |
 | `*.log`、`vault.json`、`ipsenav-login.json` | 日志、加密凭据、导出的登录态 |
 | `%TEMP%/ipsenav-*` | 截图与录屏产物 |
 
-`docs/evidence/fingerprint/` 例外：它随**仓库**走（`docs/08-fingerprint.md` 引用它），
-但 `package.json` 的 `files` 里有 `"!docs/evidence"`，不进 npm 包。
+`docs/evidence/fingerprint/` 随**仓库**走（`docs/08-fingerprint.md` 引用它），但整个 `docs/` 都不进 npm 包。
 
 ## 九、为什么不拆成两个仓库
 

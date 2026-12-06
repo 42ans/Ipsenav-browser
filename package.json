@@ -2,9 +2,17 @@
   "name": "ipsenav-browser-core",
   "version": "0.22.0",
   "type": "module",
-  "description": "Ipsenav Browser core: a human-equivalent browser I/O layer and CLI for LLMs",
+  "description": "Ipsenav Browser core: a human-equivalent browser I/O layer for LLMs — faithful Chrome fingerprint emulation, human-like input and timing, CLI + RPC",
   "license": "GPL-3.0-or-later",
   "author": "42ANS WORKSHOP",
+  "homepage": "https://www.42ans.com/ipsenav",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/42ans/Ipsenav-browser.git"
+  },
+  "bugs": {
+    "url": "https://github.com/42ans/Ipsenav-browser/issues"
+  },
   "keywords": [
     "browser",
     "browser-automation",
@@ -24,8 +32,6 @@
   },
   "files": [
     "src",
-    "docs",
-    "!docs/evidence",
     "fixtures",
     "extensions",
     "scripts",

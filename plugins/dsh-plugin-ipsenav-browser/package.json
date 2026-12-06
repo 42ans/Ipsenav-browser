@@ -2,9 +2,18 @@
   "name": "dsh-plugin-ipsenav-browser",
   "version": "0.10.0",
   "type": "module",
-  "description": "DeepSeek Harness plugin for Ipsenav Browser: observe, drive, screenshot, record, and extend a real Chrome in turns, with a persistent login profile, a visible incognito login window, and a settings page.",
+  "description": "Drive a real Chrome from DeepSeek Harness with faithful fingerprint emulation and human-like input: observe, click, fill, screenshot, record, extensions, persistent logins.",
   "license": "GPL-3.0-or-later",
   "author": "42ANS WORKSHOP",
+  "homepage": "https://www.42ans.com/ipsenav",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/42ans/Ipsenav-browser.git",
+    "directory": "plugins/dsh-plugin-ipsenav-browser"
+  },
+  "bugs": {
+    "url": "https://github.com/42ans/Ipsenav-browser/issues"
+  },
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -12,7 +21,9 @@
     "browser",
     "browser-automation",
     "agent",
-    "chrome"
+    "chrome",
+    "fingerprint",
+    "human-like"
   ],
   "exports": {
     ".": "./index.js",
