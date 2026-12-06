@@ -1,7 +1,7 @@
 /**
  * 登录态导入（v0.16 的 login）：解析、归一化、写进持久 profile、扩展真机验证。
  *
- * 背景（移植自 docs/04-decisions.md D27）：Chrome 127+ 的 cookie 是 v20
+ * 背景：Chrome 127+ 的 cookie 是 v20
  * App-Bound Encryption，复制 profile 后连 Chrome 自己都解不开；Chrome 136+
  * 又禁止默认 profile 开调试端口。所以唯一入口是浏览器扩展的 chrome.cookies。
  */

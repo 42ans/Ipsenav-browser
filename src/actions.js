@@ -228,7 +228,7 @@ async function runOne(session, step, seed, timing) {
     default:
       throw new IpsenavError(
         Codes.UNSUPPORTED,
-        `不支持的动作: ${step.op}（见 docs/03-contract.md 的原语表）`,
+        `不支持的动作: ${step.op}`,
       );
   }
 }

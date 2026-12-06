@@ -503,7 +503,7 @@ async function cmdDoctor(chromePath) {
           automationFlagActive() ? '（AutomationControlled 已关）' : `（${ENV_PREFIX}_NO_AUTOMATION_FLAG=1）`
         }`,
       );
-      if (webdriver === 'true') lines.push('             提示：webdriver=true，见 docs/mvp.md 第 6 节');
+      if (webdriver === 'true') lines.push('             提示：webdriver=true（应恒为 false，见 README 的已知边界）');
     } finally {
       await session.close();
     }
@@ -1065,7 +1065,7 @@ async function cmdProfile({ action = 'list', name, json }) {
  *
  * 两条路都不读密码、不落临时副本（`--browser` 的窗口关闭即删）。为什么不能直接读
  * 用户日常 Chrome：Chrome 127+ 的 v20 App-Bound Encryption 让复制 profile 解不开，
- * Chrome 136+ 又禁止对默认 profile 开调试端口（见 docs/04-decisions.md D27/D28）。
+ * Chrome 136+ 又禁止对默认 profile 开调试端口
  */
 async function cmdLogin({ profile, file, browser = false, replace = false, keepFile = false, chromePath, mode, json }) {
   if (!profile) {

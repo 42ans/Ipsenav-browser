@@ -6,7 +6,7 @@
  *
  * 为什么不是 ipsenav 直接去读 Chrome 的 cookie 库：Chrome 127+ 用 App-Bound
  * Encryption（v20）加密 cookie，复制 profile 后连 Chrome 自己都解不开
- * （见 docs/04-decisions.md D27 的实测）。只有运行中的浏览器自己肯交出明文。
+ * 只有运行中的浏览器自己肯交出明文。
  *
  * 这个文件同时被 Node 单测 import：顶层不碰 chrome/document，浏览器入口在最后。
  */

@@ -1,7 +1,7 @@
 /**
  * 指纹回归：核心层必须在默认启动时就关掉 navigator.webdriver。
  *
- * 背景见 docs/mvp.md 第 6 节：只要走调试端口，Chromium 就会把 webdriver 置为 true，
+ * 背景只要走调试端口，Chromium 就会把 webdriver 置为 true，
  * 与版本、有头/无头无关。v0.6 起默认带 `--disable-blink-features=AutomationControlled`，
  * 这里锁住两件事：默认是 false；逃生阀真的能把它改回 true（证明确实是开关在起作用）。
  */

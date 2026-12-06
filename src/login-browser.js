@@ -1,7 +1,7 @@
 /**
  * 内置登录窗口（v0.17）：用户在我们的临时浏览器里手动登录，再把 cookie 复制进持久 profile。
  *
- * 为什么不复用日常 Chrome（见 docs/04-decisions.md D27）：
+ * 为什么不复用日常 Chrome：
  * - Chrome 136+ 在默认 user-data-dir 上忽略调试开关，attach 不进去；
  * - Chrome 127+ 的 cookie 是 v20（App-Bound Encryption），复制 profile 后连 Chrome
  *   自己都解不开（本机 503 条 → 0 条可读）。

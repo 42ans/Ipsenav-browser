@@ -4,7 +4,7 @@
  * 背景一：`OmniboxEverywhere`（界面名"使用 Chromium 搜索"）每启动一个全新 profile 就会
  * 在 Windows 通知区放一个放大镜托盘图标，并在开始菜单装一个
  * `chrome_proxy.exe --omnibox-everywhere` 快捷方式。我们每个会话都是全新 profile，
- * 所以每开一次就多一个——headless 也一样。v0.6 之前没注意，见 docs/mvp.md。
+ * 所以每开一次就多一个——headless 也一样。v0.6 之前没注意。
  *
  * 背景二：v0.7 起默认走"隔离桌面"（内核有头、窗口不在用户桌面上）。这里锁住两种模式
  * 的参数差异，防止有人把 `--headless=new` 又加回默认路径。

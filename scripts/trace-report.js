@@ -6,7 +6,7 @@
  *   node scripts/trace-report.js --json          # 原始数据
  *
  * 为什么只采集"页面能看到的"：任何检测脚本能用的素材也就这些。
- * 结论会写进 docs/mvp.md 的"痕迹体检"一节；这是 D1 的测量部分，不预设结论。
+ * 结论会写进 README 的"痕迹体检"一节；这是 D1 的测量部分，不预设结论。
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';

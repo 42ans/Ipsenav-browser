@@ -1,4 +1,4 @@
-/** 契约里的错误码（docs/03-contract.md）。 */
+/** 契约里的错误码。 */
 export const Codes = {
   TARGET_GONE: 'TARGET_GONE',
   TIMEOUT: 'TIMEOUT',

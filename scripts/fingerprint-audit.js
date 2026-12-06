@@ -11,7 +11,7 @@
  *   node scripts/fingerprint-audit.js --sites             # 额外跑公开检测页（需要网络）
  *   node scripts/fingerprint-audit.js --json              # 只输出 JSON
  *
- * 结论写进 docs/08-fingerprint.md；本脚本只负责测量与分类，不预设结论。
+ * 结论写进 README；本脚本只负责测量与分类，不预设结论。
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';

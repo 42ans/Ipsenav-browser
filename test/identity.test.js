@@ -2,7 +2,7 @@
  * 身份层：名字的单一来源。
  *
  * 0.17.0 起旧名（`BROWSIM_*` 环境变量、`.browsim` 状态目录、旧类名）已移除，
- * 这里只测新名的行为，不再测兼容通道（见 docs/04-decisions.md D23）。
+ * 这里只测新名的行为，不再测兼容通道。
  */
 
 import test from 'node:test';

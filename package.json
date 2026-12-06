@@ -1,6 +1,6 @@
 {
   "name": "ipsenav-browser-core",
-  "version": "0.22.0",
+  "version": "0.22.1",
   "type": "module",
   "description": "Ipsenav Browser core: a human-equivalent browser I/O layer for LLMs — faithful Chrome fingerprint emulation, human-like input and timing, CLI + RPC",
   "license": "GPL-3.0-or-later",

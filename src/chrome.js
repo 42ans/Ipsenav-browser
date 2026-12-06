@@ -27,8 +27,8 @@ import { env, envLabel } from './identity.js';
  * 关掉 Blink 的 AutomationControlled 开关，让页面看到 `navigator.webdriver === false`。
  *
  * 为什么需要：只要以 `--remote-debugging-port` 启动，Chromium 就会把
- * `navigator.webdriver` 置为 true——与浏览器版本、有头/无头都无关（实测见
- * docs/mvp.md 第 6 节）。这是浏览器自身的特性开关，不是注入脚本，页面侧无法用
+ * `navigator.webdriver` 置为 true——与浏览器版本、有头/无头都无关（实测对照见 README 的已知边界）。
+ * 这是浏览器自身的特性开关，不是注入脚本，页面侧无法用
  * `Function.prototype.toString` 之类的办法反查。
  *
  * 它只关掉"自动化标志位"这一项：CDP 连接的存在、时序特征等残余信号仍在，
@@ -54,7 +54,7 @@ export function automationFlagActive() {
  *
  * `CalculateNativeWinOcclusion` 是 Windows 的遮挡计算：隔离桌面的窗口对系统而言
  * 从不显示，若遮挡判定把它当成"被遮住"，渲染与计时器会被节流。关掉它保证页面
- * 始终按可见窗口调度（隔离桌面上实测 rAF/计时器无节流，见 docs/mvp.md）。
+ * 始终按可见窗口调度（隔离桌面上实测 rAF/计时器无节流）
  */
 export const DISABLED_FEATURES = ['Translate', 'MediaRouter', 'OmniboxEverywhere', 'CalculateNativeWinOcclusion'];
 
@@ -86,7 +86,7 @@ const HEADED_FLAGS = [
   '--disable-save-password-bubble',
   // Chrome for Testing 启动时会在窗口顶部挂一条"仅适用于自动测试"的横幅（标准版 Chrome 没有）。
   // 登录窗口是给人用的，这条横幅只会让人以为工具在做什么奇怪的事；2023-11 起 Chromium 重新
-  // 支持这个开关专门用来关掉它（对标准版 Chrome 无效，无副作用）。见 docs/04-decisions.md D29。
+  // 支持这个开关专门用来关掉它（对标准版 Chrome 无效，无副作用）。
   '--disable-infobars',
 ];
 

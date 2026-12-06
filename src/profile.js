@@ -1,7 +1,7 @@
 /**
  * 持久 profile：一个名字一个文件夹。
  *
- * 布局（见 docs/04-decisions.md D21）：
+ * 布局：
  *   <PROFILES_DIR>/temp/run-*   一次性会话，关闭即删
  *   <PROFILES_DIR>/<name>/      命名 profile，跨会话保留登录态与扩展存储
  *
