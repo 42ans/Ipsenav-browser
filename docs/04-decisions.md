@@ -337,7 +337,7 @@
 
 ### D36 · 给 LLM 的使用手册：按需 skill + 检索优先的观察 + 结果内提示
 
-- **决策**：插件 0.8.0 随包带一个 skill **`ipsenav-browser`**（`dsh/dsh-plugin-ipsenav-browser/skills/ipsenav-browser/SKILL.md`），插件启动时用 `ctx.skills.register(...)` 注册；工具描述只保留路由信息并指向它。手册把默认工作流写成"先 `focus` 找、`compact` 拿 ref、`act` 按 ref 操作、`extract` 读数据；`eval` 只读数据，不用来点击/填表"，并列出错误→下一步、扩展/登录边界。核心 0.21.0 同步补三件事：`observe` 支持 `maxChars`（≥500，按字符裁节点并标 `truncated`）；文本定位优先可交互控件（按钮/链接/输入框，或它们内部的文本），没有控件才退回最小元素；`click` / `fill` 结果带 `hint`，覆盖"文本点到非交互元素""点击点被遮挡""文本/角色/选择器多匹配"。
+- **决策**：插件 0.8.0 随包带一个 skill **`ipsenav-browser`**（`plugins/dsh-plugin-ipsenav-browser/skills/ipsenav-browser/SKILL.md`），插件启动时用 `ctx.skills.register(...)` 注册；工具描述只保留路由信息并指向它。手册把默认工作流写成"先 `focus` 找、`compact` 拿 ref、`act` 按 ref 操作、`extract` 读数据；`eval` 只读数据，不用来点击/填表"，并列出错误→下一步、扩展/登录边界。核心 0.21.0 同步补三件事：`observe` 支持 `maxChars`（≥500，按字符裁节点并标 `truncated`）；文本定位优先可交互控件（按钮/链接/输入框，或它们内部的文本），没有控件才退回最小元素；`click` / `fill` 结果带 `hint`，覆盖"文本点到非交互元素""点击点被遮挡""文本/角色/选择器多匹配"。
 - **理由**：2026-12-02 测试 LLM 的反馈是——它绕开 `ipsenav_act` 的点击，直接 `eval` DOM，因为"按文本点会匹配上百个节点、点了没反应（同名标题/包裹层）"，且"有些控件是隐藏的 `<input>`，工具捕捉不到"。但正确做法是 `observe` 拿 ref 按 ref 点，CDP 只用来读 localStorage 这类工具不提供的数据。问题不在能力，在**引导**：工具描述把 text/selector/ref 并列，没有告诉模型哪条最省、失败时下一步是什么。手册按需加载（DSH 目录可见，模型判断是浏览器任务才读），比把整本手册塞进每次请求便宜；结果内 `hint` 则保证模型即使没读手册，第一次点空后也能拿到可执行的下一步。
 - **实测（2026-12-02，Chrome 158.0.8127.37，headless/隔离桌面）**：
   - 观察体积（fixture）：`form.html` compact **651B** / outline **2273B**（3.5×）；`long.html` compact **756B** / outline **5558B**（7.4×）；`dense.html` compact 3077B / semantic 17587B；
@@ -371,7 +371,7 @@
 
 ### D39 · 拆成 `ipsenav-browser-core` 与 `dsh-plugin-ipsenav-browser`
 
-- **决策**：仓库根目录是 **`ipsenav-browser-core`**（浏览器引擎、CLI、RPC、测试）；`dsh/dsh-plugin-ipsenav-browser/` 是 **`dsh-plugin-ipsenav-browser`**（DSH Host 适配层）。插件把 core 声明成自己的依赖，运行时按「设置页核心目录 → `IPSENAV_DSH_REPO` → 随插件安装的 core → 同仓库的 core」解析（D40 起不再有硬编码的 `<repo>`）。
+- **决策**：仓库根目录是 **`ipsenav-browser-core`**（浏览器引擎、CLI、RPC、测试）；`plugins/dsh-plugin-ipsenav-browser/` 是 **`dsh-plugin-ipsenav-browser`**（DSH Host 适配层）。插件把 core 声明成自己的依赖，运行时按「设置页核心目录 → `IPSENAV_DSH_REPO` → 随插件安装的 core → 同仓库的 core」解析（D40 起不再有硬编码的 `<repo>`）。
 - **显示名**：DSH 列表与设置页读 `locale/zh.json` / `locale/en.json` 的 `meta.title`，分别为 **Ipsenav 浏览器** 与 **Ipsenav Browser**；包名、目录名和内部 `name = "ipsenav-browser"` 只做标识符。
 - **理由**：浏览器实现和 DSH 适配的发布节奏不同；包名带 `dsh-plugin-` 前缀能让 DSH 插件一眼可辨，核心包名则明确它是浏览器引擎而不是整个产品。显示名与包名分开，避免短包名与品牌名互相绑架。
 - **关键约束**：插件的 `package.json` 必须导出 `./locale/*.json` 并把它放进 `files`；缺这一行 DSH 不报错，只静默回退显示包名。`client.js` 的模块 id 和 `plugins.row.config` 键必须使用 `<package name>#<row id>`，即 `dsh-plugin-ipsenav-browser#ipsenav-browser`。

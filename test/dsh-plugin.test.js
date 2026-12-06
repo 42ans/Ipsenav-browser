@@ -14,7 +14,7 @@ import test from 'node:test'
 let plugin
 let skip
 try {
-  plugin = await import('../dsh/dsh-plugin-ipsenav-browser/index.js')
+  plugin = await import('../plugins/dsh-plugin-ipsenav-browser/index.js')
 } catch (error) {
   if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error
   skip = `插件依赖未安装：${error.message}`
@@ -25,7 +25,7 @@ const FIELDS = ['repo', 'profile', 'mediaDir', 'actTimeoutSeconds', 'openOnStart
 
 test('包拆分：核心与 DSH 插件是两个包，插件显示名中英分开', () => {
   const core = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-  const pluginDir = new URL('../dsh/dsh-plugin-ipsenav-browser/', import.meta.url)
+  const pluginDir = new URL('../plugins/dsh-plugin-ipsenav-browser/', import.meta.url)
   const manifest = JSON.parse(readFileSync(new URL('package.json', pluginDir), 'utf8'))
   const zh = JSON.parse(readFileSync(new URL('locale/zh.json', pluginDir), 'utf8'))
   const en = JSON.parse(readFileSync(new URL('locale/en.json', pluginDir), 'utf8'))
@@ -40,7 +40,7 @@ test('包拆分：核心与 DSH 插件是两个包，插件显示名中英分开
 
 test('可发布：插件不设 private、声明 engines.dsh，并锁定同版本的 core 依赖', () => {
   const core = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-  const pluginDir = new URL('../dsh/dsh-plugin-ipsenav-browser/', import.meta.url)
+  const pluginDir = new URL('../plugins/dsh-plugin-ipsenav-browser/', import.meta.url)
   const manifest = JSON.parse(readFileSync(new URL('package.json', pluginDir), 'utf8'))
 
   assert.equal(manifest.private, undefined, 'private 会让 npm publish 与 DSH 索引都跳过它')

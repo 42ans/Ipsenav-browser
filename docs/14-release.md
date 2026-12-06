@@ -32,7 +32,7 @@
 5. （可选）提交插件索引、开 Pages
 ```
 
-**core 没发布之前**，只有一种安装方式能用：`dsh plugin --profile <p> add ./dsh/dsh-plugin-ipsenav-browser`
+**core 没发布之前**，只有一种安装方式能用：`dsh plugin --profile <p> add ./plugins/dsh-plugin-ipsenav-browser`
 （目录 → pnpm 的 `link:`，不装依赖，插件靠仓库内的 core 跑）。`add x.tgz`、`add dsh-plugin-ipsenav-browser`
 都会认真解析 `dependencies`，core 不在 npm 上就装不上——这是有意的：宁可在安装期失败，也不要在调用工具时才报"找不到核心"。
 
@@ -44,7 +44,7 @@
 node --test                          # 全量测试
 node src/cli.js doctor               # 运行时与状态目录
 npm pack --dry-run                   # 根包：文件清单与体积
-cd dsh/dsh-plugin-ipsenav-browser && npm pack --dry-run && cd -   # 插件包
+cd plugins/dsh-plugin-ipsenav-browser && npm pack --dry-run && cd -   # 插件包
 git status --short                   # 确认没有把 .ipsenav/ 、out/ 、node_modules/ 加进来
 ```
 
@@ -85,13 +85,13 @@ git push origin --tags
 
 ```bash
 npm pack                                                   # 根目录 → ipsenav-browser-core-0.22.0.tgz
-cd dsh/dsh-plugin-ipsenav-browser && npm pack && cd -      # 插件 → dsh-plugin-ipsenav-browser-0.10.0.tgz
+cd plugins/dsh-plugin-ipsenav-browser && npm pack && cd -      # 插件 → dsh-plugin-ipsenav-browser-0.10.0.tgz
 ```
 
 把这两个文件拖进 GitHub Release（`v0.22.0`）的附件。装了 `gh` 的话一条命令：
 
 ```bash
-gh release create v0.22.0 *.tgz dsh/dsh-plugin-ipsenav-browser/*.tgz --title "Ipsenav 0.22.0" --notes-file docs/07-handoff.md
+gh release create v0.22.0 *.tgz plugins/dsh-plugin-ipsenav-browser/*.tgz --title "Ipsenav 0.22.0" --notes-file docs/07-handoff.md
 ```
 
 拿到 tgz 的人可以不联网 npm，直接装：
@@ -131,7 +131,7 @@ npm publish --dry-run
 **必须在插件目录里跑**，在根目录用 `--prefix` 会把根包打出去：
 
 ```bash
-cd dsh/dsh-plugin-ipsenav-browser
+cd plugins/dsh-plugin-ipsenav-browser
 npm publish
 cd -
 ```
@@ -186,7 +186,7 @@ DSH 不内置任何索引源，也**没有第三方提交入口**——所谓"�
       "homepage": "https://github.com/<OWNER>/Ipsenav#readme",
       "repository": {
         "url": "https://github.com/<OWNER>/Ipsenav",
-        "directory": "dsh/dsh-plugin-ipsenav-browser"
+        "directory": "plugins/dsh-plugin-ipsenav-browser"
       },
       "versions": [
         {
@@ -246,13 +246,13 @@ node --test && npm pack --dry-run && git status --short
 git remote add origin https://github.com/<OWNER>/Ipsenav.git
 git push -u origin main
 git tag -a v0.22.0 -m "ipsenav-browser-core 0.22.0" && git push origin v0.22.0
-npm pack && cd dsh/dsh-plugin-ipsenav-browser && npm pack && cd -
+npm pack && cd plugins/dsh-plugin-ipsenav-browser && npm pack && cd -
 #   把两个 tgz 拖进 Release
 
 # 2. npm（先登录）
 npm login && npm whoami
 npm publish                                                   # core，根目录
-cd dsh/dsh-plugin-ipsenav-browser && npm publish && cd -      # 插件
+cd plugins/dsh-plugin-ipsenav-browser && npm publish && cd -      # 插件
 
 # 3. 索引（可选）
 #   写好 market/index.json 与 market/icons/ipsenav.svg，推到 main，开 Pages

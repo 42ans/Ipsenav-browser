@@ -68,7 +68,7 @@
 
 ## P4 · 宿主集成
 
-- ✅ 第一版 DSH 插件（2026-12-01）：`dsh/dsh-plugin-ipsenav-browser/`，Host-only，6 个工具 `ipsenav_state` / `observe` / `act` / `extract` / `session` / `login`；单会话、默认 profile `work`、普通会话走隔离桌面；
+- ✅ 第一版 DSH 插件（2026-12-01）：`plugins/dsh-plugin-ipsenav-browser/`，Host-only，6 个工具 `ipsenav_state` / `observe` / `act` / `extract` / `session` / `login`；单会话、默认 profile `work`、普通会话走隔离桌面；
 - ✅ 插件 0.9.0（2026-12-05）：`plugins.row.config` 设置页（仓库地址 / 默认 Profile / 截图录屏目录 / act 超时 / 预打开）、GPL-3.0-or-later、42ANS 品牌 Logo；见 D37；
 - ✅ 插件 0.9.1 / 核心 0.21.2（2026-12-05）：`clip` 数组 `[x,y,w,h]` 与对象写法等价（修掉 schema 与 CLI 不一致）、插件详情页横向 Logo 居中（不特意放大）；见 D38；
 - ✅ 核心 0.22.0 / 插件 0.10.0（2026-12-06）：拆成 `ipsenav-browser-core` 与 `dsh-plugin-ipsenav-browser` 两个包；插件显示名改为 `Ipsenav 浏览器` / `Ipsenav Browser`（`meta.title`），设置页键与 profile 安装同步；`./locale/*.json` 导出保留，避免 DSH 静默回退包名；

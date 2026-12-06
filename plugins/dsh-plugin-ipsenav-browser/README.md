@@ -17,7 +17,7 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
 - 插件把 `ipsenav-browser-core` 声明为自己的依赖，会一起装下来，不用另外 clone 仓库或填路径。
 - 要求 DSH `>=0.2.2-rc.5 <0.3.0`（`engines.dsh`）、Node `>=22`。版本不符时 `dsh plugin` 会拒绝安装或激活，而不是装完崩溃。
 - 第一次打开浏览器时，core 把固定版本的 Chromium 下载到状态目录（约 210MB），之后复用；离线或需要指定构建见 core 的 README。
-- 从源码 checkout 安装：`dsh plugin --profile <profile> add ./dsh/dsh-plugin-ipsenav-browser`，此时插件按 `<core>/dsh/dsh-plugin-ipsenav-browser/` 的位置向上找到同一个仓库的 core。
+- 从源码 checkout 安装：`dsh plugin --profile <profile> add ./plugins/dsh-plugin-ipsenav-browser`，此时插件按 `<core>/plugins/dsh-plugin-ipsenav-browser/` 的位置向上找到同一个仓库的 core。
 - 目录安装是 `link:`，不装依赖；装 `.tgz` 或从 npm 装会解析 `dependencies`，所以 `ipsenav-browser-core` 必须先发布，否则安装期就失败。
 
 核心目录按这个顺序解析，第一个存在的赢：设置页的「核心目录」→ `IPSENAV_DSH_REPO` → 随插件安装的 `ipsenav-browser-core` → 同仓库的 core。全都没有时工具返回 `CORE_NOT_FOUND`，并提示该装什么。

@@ -64,7 +64,7 @@ function installedCore() {
   }
 }
 
-/** 源码 checkout：插件在 <core>/dsh/dsh-plugin-ipsenav-browser/ 下，core 就是仓库根。 */
+/** 源码 checkout：插件在 <core>/plugins/dsh-plugin-ipsenav-browser/ 下，core 就是仓库根。 */
 function checkoutCore() {
   const root = fileURLToPath(new URL('../../', import.meta.url))
   try {

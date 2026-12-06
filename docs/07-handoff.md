@@ -71,7 +71,7 @@ README.md
 | P1 最小闭环 | 完成（Windows 路线）：固定版本 Chromium 可自下载安装，默认在隔离桌面上有头启动，CDP 链路已通；Xvfb + XTest 未做 |
 | P2 契约实现 | 基本完成：`act`/`observe`/`extract`/`state` + 增量、遮挡、多标签、对话框、上传下载、历史、视口、拖拽（指针式 + HTML5 投放）、iframe、视觉层 L1/L2、事件订阅、目标解析与高阶工具、开发者脚本、扩展加载、**观察 v2（outline/focus/cursor）与 OCR**、**LLM brief（自由文本）**、**持久 profile（v0.12）**、**崩溃自愈（v0.13）**、**extract 与 compact（v0.15）**、**登录态导入（v0.16）**、**内置登录窗口（v0.17）**、**截图与录屏（v0.19）**；L3 实时帧流未做 |
 | P3 拟人层 | 部分：轨迹与时序已可量化，滚动惯性已做；v0.8 补齐键盘/IME/指针细节；v0.15 补了过冲/修正与非均匀步进（`dt` 离散度 0.55）；**真人对照基线仍未采集**（`trace-report.js --human 20`） |
-| P4 宿主集成 | **Host 插件 + 设置页已落地**：`dsh/dsh-plugin-ipsenav-browser/`（`dsh-plugin-ipsenav-browser` v0.10.0，**9 个** `ipsenav_*` 工具 + 1 个随包 skill `ipsenav-browser` + 一个 `plugins.row.config` 设置页：核心路径 / 默认 Profile / 截图录屏目录 / act 超时 / 预打开），已装进 profile；`state`/`observe`/`act`/`extract`/`session` 与真实站点（42ans.com）登录态转移均实测通过；截图/录屏已实测（D33）；扩展安装（D34）与扩展 UI（`popup` / `pages` / `tab.*`，D35）已实测；使用手册与检索优先观察（D36）已实测；`point` 第五级与跨域 iframe 边界（v0.21.1）已实测；设置页与 GPL 许可（D37）已落地；`clip` 数组语法糖与插件页横向 Logo 居中（D38）已落地；会话面板 / 登录按钮未做 |
+| P4 宿主集成 | **Host 插件 + 设置页已落地**：`plugins/dsh-plugin-ipsenav-browser/`（`dsh-plugin-ipsenav-browser` v0.10.0，**9 个** `ipsenav_*` 工具 + 1 个随包 skill `ipsenav-browser` + 一个 `plugins.row.config` 设置页：核心路径 / 默认 Profile / 截图录屏目录 / act 超时 / 预打开），已装进 profile；`state`/`observe`/`act`/`extract`/`session` 与真实站点（42ans.com）登录态转移均实测通过；截图/录屏已实测（D33）；扩展安装（D34）与扩展 UI（`popup` / `pages` / `tab.*`，D35）已实测；使用手册与检索优先观察（D36）已实测；`point` 第五级与跨域 iframe 边界（v0.21.1）已实测；设置页与 GPL 许可（D37）已落地；`clip` 数组语法糖与插件页横向 Logo 居中（D38）已落地；会话面板 / 登录按钮未做 |
 | P5 人头通道 | 未开始（隔离桌面已具备"切到 visible 就能接管"的基础） |
 
 实现与实测见 [mvp.md](mvp.md)；痕迹体检见 [mvp.md](mvp.md) 第 6 节。
@@ -80,7 +80,7 @@ README.md
 
 > **2026-12-01 所有者调整了顺序：先搭 DSH 插件第一版**（见 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md)）；真人基线与游戏验收顺延到插件之后，仍然一次都没跑。
 >
-> **2026-12-01：插件第一版已落地并装上**（`dsh/dsh-plugin-ipsenav-browser/`，Host-only，6 个工具）。实测：`state` / `observe` / `act` / `extract` / `session` / `login begin→commit→cancel`；真实站点登录态转移已跑通（www.42ans.com：导入 2 条 cookie，新会话即为登录态）；CfT 测试版横幅已用 `--disable-infobars` 关掉（D29）；登录页跑在无痕 OTR 上下文（D30；`--incognito` 开关对新建 target 无效）。**弹可见窗口必须先得到用户明确同意**——验证时未经提醒弹过一次，用户明确要求不要再打扰。
+> **2026-12-01：插件第一版已落地并装上**（`plugins/dsh-plugin-ipsenav-browser/`，Host-only，6 个工具）。实测：`state` / `observe` / `act` / `extract` / `session` / `login begin→commit→cancel`；真实站点登录态转移已跑通（www.42ans.com：导入 2 条 cookie，新会话即为登录态）；CfT 测试版横幅已用 `--disable-infobars` 关掉（D29）；登录页跑在无痕 OTR 上下文（D30；`--incognito` 开关对新建 target 无效）。**弹可见窗口必须先得到用户明确同意**——验证时未经提醒弹过一次，用户明确要求不要再打扰。
 >
 > **2026-12-02：内嵌登录视图已撤回**（D32，插件 0.4.0）。D31 的帧 + 输入转发链路（`src/login-viewer.js`、插件 `viewer.js`/`client.js`、`login.view`/`login.input`/`login.navigate`、`IPSENAV_VIEWER_*`、`test/login-viewer.test.js`）全部删除；`login.begin` 只回 `surface:"window"`，登录就是 v0.17 的**可见**无痕窗口。撤回理由见 D32：**登录态归属**（WebUI 里 iframe 原生渲染 = 登录态在用户浏览器，插件两侧都读不到；磁盘 cookie 库被 App-Bound 挡住）、**站点拒绝被嵌入**（实测 `x-frame-options: DENY`；通用工具不能按站点写改写代理）、以及帧链路的维护面（`login.view` 单帧 42.1ms、5–8fps、IME 与坐标全要自己背）。插件回到纯 Host 半边。
 >
@@ -97,7 +97,7 @@ README.md
 3. **核心稳健性**——并发多会话实测、代理配置（会话崩溃自愈已在 v0.13 落地：同 profile 重启、回原 URL、不重放动作）；
 4. **扩展常驻**——插件 0.6.0 已能让模型给会话装扩展（运行时 `Extensions.loadUnpacked`，会话重开自动重装），0.7.0 起扩展 UI 也能操作（D35），但插件进程重启后清单不保留；持久 profile 下 Chrome 仍不会自动加载 unpacked 扩展（v0.12 实测）；要让"装一次可复用"真正成立，需要扩展缓存 + 启动策略，并补 Web Store 可达环境的验证；
 5. **跨平台**——Linux 用 Xvfb、macOS 用无窗口合成，先 spike 再决定；
-6. **DSH 适配器**——第一版已落地（`dsh/dsh-plugin-ipsenav-browser/`，见 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md) 第 11–16 节）：Host 插件 + 设置页、9 个工具、单会话；下一步是会话面板 / 登录按钮、多会话并发，以及在真实站点上验证 `login commit`；
+6. **DSH 适配器**——第一版已落地（`plugins/dsh-plugin-ipsenav-browser/`，见 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md) 第 11–16 节）：Host 插件 + 设置页、9 个工具、单会话；下一步是会话面板 / 登录按钮、多会话并发，以及在真实站点上验证 `login commit`；
 7. **观察者接口（可选，宿主侧）**——用 outline/compact/focus/cursor/ocr 驱动外部摘要/选焦模型；核心保持零模型、零依赖；
 8. **LLM observe 真实 API 验证**——v0.11 已用 `deepseek-flash` 跑过 8 个任务（概括/大页检索/OCR/整页总结/新闻检索/长文摘要/深层条款/负面问题，合计 10,079 tokens，约 2–3 分钱）；负面问题未编造。样本仍小，下一步扩大页面类型与问题类型，重点看证据截断时的召回质量。
 

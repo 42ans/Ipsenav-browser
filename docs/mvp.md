@@ -54,7 +54,7 @@ v0.19.0 新增——**截图落盘 + 录屏**（DSH 插件补 `ipsenav_screensho
 
 原因：系统 Chrome 137+ 移除了 `--load-extension`，只能走运行时 `Extensions.loadUnpacked`（Chrome 158 + `--enable-unsafe-extension-debugging` 实测可用），见 D34。
 
-v0.22.0 拆包——**`ipsenav-browser-core` + `dsh-plugin-ipsenav-browser`**：根目录是核心包（浏览器引擎、CLI、RPC 与测试），`dsh/dsh-plugin-ipsenav-browser/` 是 DSH 适配层；插件通过 `repo` 设置或 `IPSENAV_DSH_REPO` 指向核心 checkout。DSH 显示名由 `locale/zh.json` / `locale/en.json` 的 `meta.title` 提供（Ipsenav 浏览器 / Ipsenav Browser），`package.json` 的 `./locale/*.json` 导出必须保留。`test/dsh-plugin.test.js` 增加包名、显示名和导出断言。
+v0.22.0 拆包——**`ipsenav-browser-core` + `dsh-plugin-ipsenav-browser`**：根目录是核心包（浏览器引擎、CLI、RPC 与测试），`plugins/dsh-plugin-ipsenav-browser/` 是 DSH 适配层；插件通过 `repo` 设置或 `IPSENAV_DSH_REPO` 指向核心 checkout。DSH 显示名由 `locale/zh.json` / `locale/en.json` 的 `meta.title` 提供（Ipsenav 浏览器 / Ipsenav Browser），`package.json` 的 `./locale/*.json` 导出必须保留。`test/dsh-plugin.test.js` 增加包名、显示名和导出断言。
 
 v0.21.2 补——**`clip` 数组语法糖**：`[x, y, width, height]` 与 `{x, y, width, height}` 等价。插件工具 schema 一直写的是数组（模型也按数组调用），但 CLI 的 `normalizeClip` 之前只读对象，导致 `INVALID_ARGUMENT`；现在两种写法都归一化成对象，报错文案也同时列出两种形式。`test/media.test.js` 新增 1 项，全量 **190 项**。
 
@@ -71,7 +71,7 @@ v0.21.0 新增——**LLM 使用手册（skill）+ 检索优先的观察**（插
 
 | 项 | 内容 | 实测（本机） |
 |---|---|---|
-| 随包手册 | `dsh/dsh-plugin-ipsenav-browser/skills/ipsenav-browser/SKILL.md`，插件启动时 `ctx.skills.register(...)`；工具描述只留路由信息并指向它 | DSH 目录出现 `ipsenav-browser`，`skill` 工具可加载；加载前不占请求上下文 |
+| 随包手册 | `plugins/dsh-plugin-ipsenav-browser/skills/ipsenav-browser/SKILL.md`，插件启动时 `ctx.skills.register(...)`；工具描述只留路由信息并指向它 | DSH 目录出现 `ipsenav-browser`，`skill` 工具可加载；加载前不占请求上下文 |
 | 检索优先 | `focus` 字符串=正则源码（匹配 name/value），对象=结构化条件（role/text/ref/region/visible/interactive/all/any/not）；传 `focus` 不传 `level` 自动用 focus | 表单页 `focus:"登录|提交"` 只回 **4 条**；`focus:{role:"button",regex:"提交"}` 回 **1 条** |
 | 字符预算 | `observe.maxChars`（≥500）从尾部裁节点，标 `truncated` 并把裁掉数量加进 `page.omitted` | dense 页 focus `maxChars:1500` → **6 节点 / 1372 字符**，`omitted:794` |
 | 文本定位 | 优先可交互控件（按钮/链接/输入框或它们内部的文本），没有控件才退回最小元素；点到非交互元素/被遮挡/多匹配时结果带 `hint` | 同文标题+按钮的页面：修复前点 `<span>`（`matches:3`、按钮无反应）；修复后点按钮（`clicked=1`），hint 提示改用 ref |

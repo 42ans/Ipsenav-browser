@@ -103,7 +103,7 @@ README.md → docs/07-handoff.md → docs/01-goal.md → docs/02-architecture.md
 - **默认不在操作者桌面留痕**：默认关掉 Chromium 的 `OmniboxEverywhere`（否则每开一个会话就多一个通知区放大镜图标，并往开始菜单装"使用 Chromium 搜索"快捷方式）；`ipsenav cleanup` 可清历史残留，`self-check` 有"系统无残留"检查；
 - **指纹现状**：`navigator.webdriver` 已为 `false`；隔离桌面下页面与 Worker 的 UA 都不含 `HeadlessChrome`，`screen`/`outerWidth`/`availHeight` 是真值，creepjs 的 headless 判定 **0%**（同版本无头基线 67%），详见 [docs/08-fingerprint.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/08-fingerprint.md)；
 - 未实现：L3 帧流、跨进程 iframe、容器隔离；
-- **DSH 插件（v0.10.0）**：`dsh/dsh-plugin-ipsenav-browser/`（包名 `dsh-plugin-ipsenav-browser`，显示名 **Ipsenav 浏览器** / **Ipsenav Browser**），Host 插件 + 一个设置页（Plugins 页的 row config）；9 个工具（`ipsenav_state` / `observe` / `screenshot` / `record` / `act` / `extract` / `session` / `extension` / `login`）+ 1 个随包 skill（`ipsenav-browser`，按需加载的使用手册）。
+- **DSH 插件（v0.10.0）**：`plugins/dsh-plugin-ipsenav-browser/`（包名 `dsh-plugin-ipsenav-browser`，显示名 **Ipsenav 浏览器** / **Ipsenav Browser**），Host 插件 + 一个设置页（Plugins 页的 row config）；9 个工具（`ipsenav_state` / `observe` / `screenshot` / `record` / `act` / `extract` / `session` / `extension` / `login`）+ 1 个随包 skill（`ipsenav-browser`，按需加载的使用手册）。
   - `ipsenav_extension` 能给会话浏览器装目录 / `.zip` / `.crx` / Web Store 扩展（首次安装重开一次会话），`popup` 能打开并操作扩展的工具栏弹窗；跨域 iframe / Canvas 里 DOM 看不到的控件用 `point:[x,y]` 兜底。
   - 普通会话跑在隔离桌面；只有 `ipsenav_login` 会开可见窗口（仅用户明确要求时）。
   - 设置页可改核心目录、默认 Profile、截图/录屏目录、动作超时与是否预打开浏览器；插件以 GPL-3.0-or-later 发布。
