@@ -1,5 +1,8 @@
 /**
- * Ipsenav 浏览器插件（DSH Host 插件）。
+ * Ipsenav 浏览器插件（DSH Host 插件，包名 dsh-plugin-ipsenav-browser）。
+ *
+ * Copyright (C) 2026 42ANS WORKSHOP
+ * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * 九个面向模型的工具，全部通过 `node src/cli.js serve` 的 stdio NDJSON JSON-RPC 驱动：
  *   ipsenav_state / ipsenav_observe / ipsenav_screenshot / ipsenav_record
@@ -14,25 +17,105 @@
  * - act 不自动重试：重放可能重复提交。
  *
  * 说明：本包以「链接的工作区目录」安装，裸导入 `@deepseek-ai/dsh-tools` 解析不到，
- * 所以这里直接写原始的 ToolDefinition（`parameters` 用受支持的 JSON Schema 子集），
- * 不依赖任何第三方包。
+ * 所以这里直接写原始的 ToolDefinition（`parameters` 用受支持的 JSON Schema 子集）；
+ * 第三方依赖只有 schemastery（设置页字段的 schema）。
  */
 
 import { spawn } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import z from '@deepseek-ai/schemastery'
 
 export const name = 'ipsenav-browser'
 export const inject = ['tools']
 
-/** Ipsenav 仓库根目录；插件默认就装在本机这个 checkout 里。 */
-const REPO = process.env.IPSENAV_DSH_REPO || '<repo>'
-const CLI = path.join(REPO, 'src', 'cli.js')
-/** 持久 profile：登录态要跨会话，一次性 profile 没意义。 */
-const DEFAULT_PROFILE = process.env.IPSENAV_DSH_PROFILE || 'work'
+/**
+ * 设置页保存的字段。空字符串表示「跟随自动检测或环境变量」，
+ * 这样已有的 IPSENAV_DSH_* 配置不会被设置页悄悄覆盖。
+ */
+export const Config = z.object({
+  repo: z.string().default('').volatile().description('ipsenav-browser-core 所在目录的绝对路径。留空时自动使用随插件安装的 core，找不到再读 IPSENAV_DSH_REPO。'),
+  profile: z.string().default('work').volatile().description('默认浏览器 Profile 名称。登录态与扩展数据保存在这个 Profile 里。'),
+  mediaDir: z.string().default('').volatile().description('截图与录屏的保存目录。留空时使用 IPSENAV_DSH_MEDIA_DIR 或系统临时目录下的 ipsenav-dsh。'),
+  actTimeoutSeconds: z.natural().min(10).max(600).default(180).volatile().description('单次 ipsenav_act 的超时时间，单位秒，默认 180。'),
+  openOnStart: z.boolean().default(false).volatile().description('插件加载后预先打开浏览器会话；默认关闭，首次调用工具时再打开。'),
+})
+
+const DEFAULT_PROFILE = 'work'
+const CORE_PACKAGE = 'ipsenav-browser-core'
+
+const requireFromPlugin = createRequire(import.meta.url)
+
+/** 读取一个可能被 schemastery 包装成 volatile 引用的字段。 */
+function fieldValue(field) {
+  return field && typeof field.get === 'function' ? field.get() : field
+}
+
+/** 随插件安装的 core：npm 装的插件会把它作为依赖带下来。 */
+function installedCore() {
+  try {
+    return path.dirname(requireFromPlugin.resolve(`${CORE_PACKAGE}/package.json`))
+  } catch {
+    return null
+  }
+}
+
+/** 源码 checkout：插件在 <core>/dsh/dsh-plugin-ipsenav-browser/ 下，core 就是仓库根。 */
+function checkoutCore() {
+  const root = fileURLToPath(new URL('../../', import.meta.url))
+  try {
+    const manifest = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
+    return manifest?.name === CORE_PACKAGE ? root : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 设置值 > 环境变量 > 随插件安装的 core > 同仓库的 core。
+ * 都找不到时返回空串：调用工具时报 CORE_NOT_FOUND，而不是去猜一个路径。
+ */
+function resolveRepo(config) {
+  const value = fieldValue(config.repo)
+  const explicit = typeof value === 'string' ? value.trim() : ''
+  if (explicit) return explicit
+  if (process.env.IPSENAV_DSH_REPO) return process.env.IPSENAV_DSH_REPO
+  return installedCore() ?? checkoutCore() ?? ''
+}
+
+/** core 找不到时的统一报错：告诉用户缺什么、怎么补。 */
+function coreMissingError() {
+  return Object.assign(
+    new Error(
+      `找不到 ${CORE_PACKAGE}：插件没有在本机解析到这个包，也没有配置核心目录。`
+      + '重新安装插件（会带上 core 依赖），或在插件设置页填写「核心目录」、设置环境变量 IPSENAV_DSH_REPO。',
+    ),
+    { code: 'CORE_NOT_FOUND' },
+  )
+}
+
+function resolveProfile(config) {
+  const value = fieldValue(config.profile)
+  return (typeof value === 'string' ? value.trim() : '') || process.env.IPSENAV_DSH_PROFILE || DEFAULT_PROFILE
+}
+
+function resolveMediaDir(config) {
+  const value = fieldValue(config.mediaDir)
+  return (typeof value === 'string' ? value.trim() : '') || process.env.IPSENAV_DSH_MEDIA_DIR || path.join(os.tmpdir(), 'ipsenav-dsh')
+}
+
+function resolveActTimeoutMs(config) {
+  const value = Number(fieldValue(config.actTimeoutSeconds))
+  return (Number.isFinite(value) ? value : 180) * 1000
+}
+
+function resolveOpenOnStart(config) {
+  return fieldValue(config.openOnStart) === true
+}
 
 /** 随包携带的 LLM 使用手册；注册成 skill，按需加载，不占每次调用的上下文。 */
 const SKILL_NAME = 'ipsenav-browser'
@@ -42,25 +125,19 @@ const SKILL_DESCRIPTION =
   + '给出省 token 的默认流程（focus 正则只回命中、compact+ref 点击）和常见坑（文本点不中、隐藏 input、跨域 iframe/Canvas 用 point、eval 不能代替动作）。'
 
 const MAX_TEXT = 60000
-const ACT_TIMEOUT_MS = 180000
 const CALL_TIMEOUT_MS = 60000
 
-/** 截图/录屏的默认落盘目录：系统临时目录下的 ipsenav-dsh，可用 IPSENAV_DSH_MEDIA_DIR 覆盖。 */
-function mediaDir() {
-  return process.env.IPSENAV_DSH_MEDIA_DIR || path.join(os.tmpdir(), 'ipsenav-dsh')
-}
-
-function mediaPath(kind, extension) {
+function mediaPath(dir, kind, extension) {
   // 到毫秒，避免同一秒里连续两次截图/录屏互相覆盖。
   const stamp = new Date().toISOString().slice(0, 23).replace('T', '-').replace(/:/g, '')
-  return path.join(mediaDir(), `${kind}-${stamp}.${extension}`)
+  return path.join(dir, `${kind}-${stamp}.${extension}`)
 }
 
 /* ------------------------------------------------------------------ *
  * NDJSON JSON-RPC 客户端
  * ------------------------------------------------------------------ */
 
-function createRpc() {
+function createRpc(repo) {
   let child = null
   let nextId = 1
   let stderrTail = ''
@@ -95,8 +172,9 @@ function createRpc() {
 
   function start() {
     if (child) return child
-    const proc = spawn(process.execPath, [CLI, 'serve'], {
-      cwd: REPO,
+    if (!repo) throw coreMissingError()
+    const proc = spawn(process.execPath, [path.join(repo, 'src', 'cli.js'), 'serve'], {
+      cwd: repo,
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
       env: process.env,
@@ -179,10 +257,11 @@ function createRpc() {
  * 运行时：会话状态 + 工具实现
  * ------------------------------------------------------------------ */
 
-function createRuntime() {
-  const rpc = createRpc()
+function createRuntime(options) {
+  const rpc = createRpc(options.repo)
   let sessionId = null
-  let profile = DEFAULT_PROFILE
+  let profile = options.profile
+  let disposed = false
   let opening = null
   /** 未提交的登录窗口：{ loginId, profile }。 */
   let login = null
@@ -221,7 +300,7 @@ function createRuntime() {
         if (typeof result?.id === 'string') extensionIds.set(result.id, spec)
         alive.push(spec)
       } catch (error) {
-        console.error(`[ipsenav-browser] 重装扩展失败（已跳过）: ${spec}：${error?.message ?? error}`)
+        console.error(`[dsh-plugin-ipsenav-browser] 重装扩展失败（已跳过）: ${spec}：${error?.message ?? error}`)
       }
     }
     desiredExtensions.length = 0
@@ -234,6 +313,14 @@ function createRuntime() {
     if (!opening) opening = openSession().finally(() => { opening = null })
     const result = await opening
     return result.sessionId
+  }
+
+  /** 设置里启用「预打开」时，在后台先开会话；失败只记日志，等第一次工具调用再报。 */
+  function warmup() {
+    if (disposed) return Promise.resolve()
+    return ensureSession().catch((error) => {
+      console.error(`[dsh-plugin-ipsenav-browser] 预打开浏览器失败: ${error?.message ?? error}`)
+    })
   }
 
   async function closeSession() {
@@ -331,7 +418,7 @@ function createRuntime() {
     const format = args.format === 'jpeg' ? 'jpeg' : 'png'
     const params = {
       format,
-      saveTo: args.path || mediaPath('shot', format === 'jpeg' ? 'jpg' : 'png'),
+      saveTo: args.path || mediaPath(options.mediaDir, 'shot', format === 'jpeg' ? 'jpg' : 'png'),
     }
     for (const key of ['quality', 'fullPage', 'selector', 'clip', 'scale']) {
       if (args[key] !== undefined && args[key] !== null) params[key] = args[key]
@@ -353,7 +440,7 @@ function createRuntime() {
       }
     }
     if (action === 'stop') {
-      return request('record.stop', { path: args.path || mediaPath('recording', 'webm') })
+      return request('record.stop', { path: args.path || mediaPath(options.mediaDir, 'recording', 'webm') })
     }
     if (action === 'status') return requestRead('record.status')
     throw Object.assign(new Error(`未知 action: ${action}（start / stop / status）`), { code: 'INVALID_ARGUMENT' })
@@ -738,7 +825,7 @@ function createRuntime() {
           },
         },
         execute: act,
-        timeoutMs: ACT_TIMEOUT_MS,
+        timeoutMs: options.actTimeoutMs,
       }),
 
       tool({
@@ -870,8 +957,10 @@ function createRuntime() {
 
   return {
     tools: toolList,
+    warmup,
     dispose: async () => {
-      rpc.stop()
+      disposed = true
+      await rpc.stop()
     },
   }
 }
@@ -933,7 +1022,7 @@ function registerSkill(ctx) {
     try {
       raw = readFileSync(file, 'utf8')
     } catch (error) {
-      console.error(`[ipsenav-browser] 读取 skill 失败（跳过）: ${file}：${error?.message ?? error}`)
+      console.error(`[dsh-plugin-ipsenav-browser] 读取 skill 失败（跳过）: ${file}：${error?.message ?? error}`)
       return
     }
     // frontmatter 只给文件预览/未来文件系统发现用；模型正文不重复它。
@@ -950,19 +1039,76 @@ function registerSkill(ctx) {
         resourceBase: { kind: 'directory', path: SKILL_DIR },
       })
     } catch (error) {
-      console.error(`[ipsenav-browser] 注册 skill 失败（跳过）: ${error?.message ?? error}`)
+      console.error(`[dsh-plugin-ipsenav-browser] 注册 skill 失败（跳过）: ${error?.message ?? error}`)
     }
   })
 }
 
-export function apply(ctx) {
-  const runtime = createRuntime()
+export function apply(ctx, config) {
+  config = config ?? {}
+  const options = () => ({
+    repo: resolveRepo(config),
+    profile: resolveProfile(config),
+    mediaDir: resolveMediaDir(config),
+    actTimeoutMs: resolveActTimeoutMs(config),
+    openOnStart: resolveOpenOnStart(config),
+  })
+  const initial = options()
+  if (!initial.repo) {
+    console.error(`[dsh-plugin-ipsenav-browser] ${coreMissingError().message}`)
+  } else if (!existsSync(path.join(initial.repo, 'src', 'cli.js'))) {
+    console.error(
+      `[dsh-plugin-ipsenav-browser] ${initial.repo} 下没有 src/cli.js：它不像一个 ${CORE_PACKAGE} 目录。`
+      + '请在插件设置页检查核心目录，本机未安装时先装 core。',
+    )
+  }
   registerSkill(ctx)
+
+  let runtime = null
+  let disposers = []
+  let closed = false
+  /** 串行化多次 volatile 保存，避免旧会话还没关完就开新会话撞 PROFILE_BUSY。 */
+  let rebuilding = Promise.resolve()
+
+  const register = (created) => {
+    runtime = created
+    disposers = created.tools().map((definition) => ctx.tools.register(definition))
+    if (resolveOpenOnStart(config)) void created.warmup()
+  }
+
+  const rebuild = () => {
+    rebuilding = rebuilding.then(async () => {
+      const previous = runtime
+      const oldDisposers = disposers
+      runtime = null
+      disposers = []
+      for (const dispose of oldDisposers) dispose()
+      // 先让旧 runtime 发 shutdown、关掉浏览器会话，再按新配置建新的。
+      await previous?.dispose()
+      if (closed) return
+      register(createRuntime(options()))
+    }).catch((error) => {
+      console.error(`[dsh-plugin-ipsenav-browser] 应用新设置失败: ${error?.message ?? error}`)
+    })
+    return rebuilding
+  }
+
   ctx.effect(() => {
-    const disposers = runtime.tools().map((definition) => ctx.tools.register(definition))
+    register(createRuntime(options()))
+    // 所有设置字段都是 volatile：保存只更新运行中的引用，不重挂插件。
+    // 仓库 / Profile / 媒体目录 / 超时变化时重建运行时，旧浏览器会话随即关闭。
+    const off = ctx.on('loader/volatile-update', () => { void rebuild() })
     return () => {
-      for (const dispose of disposers) dispose()
-      void runtime.dispose()
+      closed = true
+      off()
+      void rebuilding.then(async () => {
+        const current = runtime
+        const currentDisposers = disposers
+        runtime = null
+        disposers = []
+        for (const dispose of currentDisposers) dispose()
+        await current?.dispose()
+      })
     }
   })
 }

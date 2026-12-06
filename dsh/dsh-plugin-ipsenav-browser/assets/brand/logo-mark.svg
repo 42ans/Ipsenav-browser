@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400" role="img" aria-labelledby="t">
+  <title id="t">42ANS Workshop 标志</title>
+  <!-- 八角星 {8/3}：外接圆 R=140，圆心 (200,200)，400 网格 -->
+  <!-- stroke-width 4.5 ≈ 标志宽度的 1.1%，建议尺寸 ≥ 160px；更小请用 logo-mark-solid -->
+  <path d="M200,60 L299,299 L60,200 L299,101 L200,340 L101,101 L340,200 L101,299 Z" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linejoin="miter" stroke-miterlimit="4"/>
+</svg>

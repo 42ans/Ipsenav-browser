@@ -4,6 +4,9 @@
  *
  * 命令面刻意保持很小：up / doctor / demo / serve / act / observe / state。
  * act、observe、state 与 JSON-RPC 里的方法同名同义——CLI 只是协议的一个本地壳。
+ *
+ * Copyright (C) 2026 42ANS WORKSHOP
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 import { parseArgs } from 'node:util';

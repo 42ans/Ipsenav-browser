@@ -182,7 +182,7 @@ observe({ level: "brief", task: "这个页面是做什么的？", mode: "auto" |
 | `quality` | JPEG 质量 0–100 |
 | `fullPage` | 整页：按 `Page.getLayoutMetrics` 的文档尺寸裁；单边 > 16384 px 或面积 > 64M px 会截断，返回 `clamped: true` 与 `contentSize` |
 | `selector` | 元素外框：先 `scrollIntoView`，再量 `getBoundingClientRect`（文档坐标）；找不到报 `TARGET_NOT_FOUND` |
-| `clip` | `{x, y, width, height}`，文档坐标、CSS 像素；宽高必须 > 0 |
+| `clip` | `{x, y, width, height}`，或等价数组 `[x, y, width, height]`；文档坐标、CSS 像素；宽高必须 > 0 |
 | `scale` | 与 `selector` / `clip` / `fullPage` 搭配的像素倍率，默认 1 |
 | `saveTo` | 绝对路径；给了就落盘并只回 `path`（不回 base64） |
 

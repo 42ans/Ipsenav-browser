@@ -1,14 +1,16 @@
+![42ANS Workshop](assets/brand/logo-horizontal-small.svg)
+
 # Ipsenav
 
 > 给 LLM 的人类等价浏览器 I/O 层。
 
-**状态：MVP 可运行（v0.21.1，零依赖）。** 默认自下载固定版本 Chromium；设计文档仍是方向，实现、实测与限制见 [docs/mvp.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/mvp.md)。
+**状态：MVP 可运行（v0.22.0，零依赖）。** 默认使用固定版本 Chromium，缺失时自动下载；设计文档仍是方向，实现、实测与限制见 [docs/mvp.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/mvp.md)。
 
 ---
 
 ## 一句话架构
 
-**CDP 负责"懂"和"像"，隔离桌面负责"有"，人头负责"监督"。**
+**CDP 负责"懂"和"像"，隔离桌面负责"真实环境"，人头负责"监督"。**
 
 > v0.8 修正：T1/T2/T3 已正式否决——输入只走浏览器内部管线（CDP），把键盘/IME/指针/拖拽/iframe 这些**页面能看见**的细节补齐，再用高阶工具把"移动到按钮并点击、等条件成立"封成一条动作。见 [docs/04-decisions.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/04-decisions.md) D14。
 
@@ -33,6 +35,8 @@
 > v0.20 扩展 UI：`navigate` / `tab.open` 允许 `chrome-extension://`，扩展安装/列表返回 `pages`（popup/options/sidePanel）；DSH 插件新增 `ipsenav_extension {action:"popup"}`，能从扩展页调 `chrome.action.openPopup()` 并切到真正的工具栏弹窗（实测 viewport 244×114，可 observe/click/screenshot）。content script 的 DOM（含 open shadow root）和扩展页本来就是页面，照常操作。够不到：`chrome.commands` 快捷键、原生右键菜单、地址栏等产品外壳。活动标签被外部关掉（如弹窗失焦）时自动切目标，不再卡会话。见 D35。
 >
 > v0.21 LLM 使用手册：插件新增随包 skill **`ipsenav-browser`**（按需加载，不占每次调用的上下文），把默认工作流写成"先 `focus` 找、`compact` 拿 ref、`act` 按 ref 操作、`extract` 读数据；`eval` 只读数据"。`observe` 补 `maxChars` 字符预算；文本定位优先可交互控件，点到包裹层/被遮挡/多匹配时在 `hint` 里直接给出下一步（换 ref），而不是让模型猜。实测 `focus` 只回命中（示例页 4 条），`compact` 比 `outline` 小 3.5–7×。见 D36。
+>
+> v0.22 包拆分：仓库根目录包名定为 **`ipsenav-browser-core`**（浏览器引擎 + CLI），DSH 适配层独立成包 **`dsh-plugin-ipsenav-browser`**；插件在 DSH 里的显示名是 **Ipsenav 浏览器 / Ipsenav Browser**，与包名分开。
 
 > v0.7 修正：默认不再跑 `--headless`，而是让 Chrome **真有窗口**、跑在 Windows 的一个非输入桌面（隔离桌面）上——内核按有头渲染，窗口从不参与你屏幕的合成。详见 [docs/mvp.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/mvp.md) 与 [docs/08-fingerprint.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/08-fingerprint.md)。
 
@@ -40,16 +44,14 @@
 
 ## 它解决什么问题
 
-现有浏览器自动化（Playwright、Selenium、各类 `browser_*` MCP 工具）解决的是"**能不能做一个动作**"：点一下、填一次、截一张图。它们是**工具集**——离散、同步、一次往返。
+现有浏览器自动化（Playwright、Selenium、各类 `browser_*` MCP 工具）解决的是"**能不能做一个动作**"：点一下、填一次、截一张图。它们是离散、同步、一次往返的工具集。
 
-Ipsenav 要解决的是另一层：**LLM 能不能像真人一样在场**。这要求：
+Ipsenav 还要求 LLM 像真人一样在场：
 
 - 事件序列完整（`mousemove` → `mousedown` → `focus` → `mouseup` → `click`），不是只发一个结果事件；
 - 时序像人（轨迹耗时、按键间隔、点击前停顿），而不是瞬间完成；
-- 痕迹真实（`isTrusted` 为真、时序像人、`screenX/Y` 自洽、`navigator.webdriver` 为 false；剩余痕迹见 [docs/08-fingerprint.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/08-fingerprint.md)）；
+- 痕迹真实（`isTrusted` 为真、`screenX/Y` 自洽、`navigator.webdriver` 为 false；剩余痕迹见 [docs/08-fingerprint.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/08-fingerprint.md)）；
 - 环境真实（窗口、可见性、GPU、字体、持久化 profile），而不是一个"刚装好的空浏览器"。
-
-一句话：**工具集回答"能不能点"，Ipsenav 回答"能不能像人在场"。**
 
 ## 文档地图
 
@@ -67,6 +69,7 @@ Ipsenav 要解决的是另一层：**LLM 能不能像真人一样在场**。这�
 | [docs/08-fingerprint.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/08-fingerprint.md) | **残余指纹审计**：还剩哪些痕迹、要不要上真·OS 级输入（结论：不需要） |
 | [docs/09-extensions.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/09-extensions.md) | **开发者脚本与扩展**：隔离世界/预注入、四种扩展来源、运行时安装、安全边界 |
 | [docs/10-observer.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/10-observer.md) | **LLM observe（brief）**：为什么不让模型输出格式、召回怎么工作、配置与边界 |
+| [docs/14-release.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/14-release.md) | **怎么发布**：发到哪几个平台、每个平台传什么、顺序与自检清单 |
 
 ## 推荐阅读顺序
 
@@ -97,41 +100,55 @@ README.md → docs/07-handoff.md → docs/01-goal.md → docs/02-architecture.md
 - 输入走 CDP（T0）：事件可信、不移动系统光标；T1/T2/T3 已否决（D14）；
 - **默认隔离桌面**：Chrome 以有头模式跑在 Windows 非输入桌面上，窗口真实存在但不在你的屏幕/任务栏/Alt+Tab 里；`--headless` 是无头兜底，`--headed` 才会在你桌面开窗（演示/人头接管用）；
 - 每会话独立浏览器进程、不需要管理员，不干扰用户自己的浏览器；默认一次性 profile，状态目录可用 `IPSENAV_HOME` 指定；
-- **不往操作者桌面留痕**：默认关掉 Chromium 的 `OmniboxEverywhere`（否则每开一个会话就多一个通知区放大镜图标，并往开始菜单装"使用 Chromium 搜索"快捷方式）；`ipsenav cleanup` 可清历史残留，`self-check` 有"系统无残留"检查；
+- **默认不在操作者桌面留痕**：默认关掉 Chromium 的 `OmniboxEverywhere`（否则每开一个会话就多一个通知区放大镜图标，并往开始菜单装"使用 Chromium 搜索"快捷方式）；`ipsenav cleanup` 可清历史残留，`self-check` 有"系统无残留"检查；
 - **指纹现状**：`navigator.webdriver` 已为 `false`；隔离桌面下页面与 Worker 的 UA 都不含 `HeadlessChrome`，`screen`/`outerWidth`/`availHeight` 是真值，creepjs 的 headless 判定 **0%**（同版本无头基线 67%），详见 [docs/08-fingerprint.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/08-fingerprint.md)；
 - 未实现：L3 帧流、跨进程 iframe、容器隔离；
-- **DSH 插件（v0.8.1）**：`dsh/ipsenav-browser/`，Host-only，9 个工具（`ipsenav_state` / `observe` / `screenshot` / `record` / `act` / `extract` / `session` / `extension` / `login`）+ 1 个随包 skill（`ipsenav-browser`，按需加载的使用手册）；普通会话仍是隔离桌面，`ipsenav_login` 才会开可见窗口（仅用户明确要求时），录屏在离屏窗口里编码；`ipsenav_extension` 能给会话浏览器装目录 / `.zip` / `.crx` / Web Store 扩展（首次安装重开一次会话），`popup` 能打开并操作扩展的工具栏弹窗；跨域 iframe / Canvas 里 DOM 看不到的控件用 `point:[x,y]` 兜底；无 Client UI。
+- **DSH 插件（v0.10.0）**：`dsh/dsh-plugin-ipsenav-browser/`（包名 `dsh-plugin-ipsenav-browser`，显示名 **Ipsenav 浏览器** / **Ipsenav Browser**），Host 插件 + 一个设置页（Plugins 页的 row config）；9 个工具（`ipsenav_state` / `observe` / `screenshot` / `record` / `act` / `extract` / `session` / `extension` / `login`）+ 1 个随包 skill（`ipsenav-browser`，按需加载的使用手册）。
+  - `ipsenav_extension` 能给会话浏览器装目录 / `.zip` / `.crx` / Web Store 扩展（首次安装重开一次会话），`popup` 能打开并操作扩展的工具栏弹窗；跨域 iframe / Canvas 里 DOM 看不到的控件用 `point:[x,y]` 兜底。
+  - 普通会话跑在隔离桌面；只有 `ipsenav_login` 会开可见窗口（仅用户明确要求时）。
+  - 设置页可改核心目录、默认 Profile、截图/录屏目录、动作超时与是否预打开浏览器；插件以 GPL-3.0-or-later 发布。
+
+## 安装
+
+```bash
+npm install -g ipsenav-browser-core   # 装的是 core，命令叫 ipsenav
+ipsenav up                            # 下载固定版本 Chromium（约 210MB，一次性）
+```
+
+不想全局装：`npx --package ipsenav-browser-core ipsenav up`。要给 DSH 用：`dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser`，插件会把 core 作为依赖一起装下来。
 
 ## 快速开始
 
+命令用全局安装的 `ipsenav`；在源码 checkout 里，把 `ipsenav` 换成 `node src/cli.js`，`scripts/` 下的脚本照旧用 `node scripts/...`。
+
 ```bash
-node src/cli.js up            # 下载并安装固定版本 Chromium（约 210MB，一次性）
-node src/cli.js doctor        # 环境、运行时来源、启动模式与指纹状态
-node src/cli.js demo          # 轨迹点击 + 填表提交（隔离桌面，无可见窗口）
-node src/cli.js serve         # stdio JSON-RPC
+ipsenav up                    # 下载并安装固定版本 Chromium（约 210MB，一次性）
+ipsenav doctor                # 环境、运行时来源、启动模式与指纹状态
+ipsenav demo                  # 轨迹点击 + 填表提交（隔离桌面，无可见窗口）
+ipsenav serve                 # stdio JSON-RPC
 node scripts/self-check.js    # 29 项能力自检（本地、无网络、无可见窗口）
 node scripts/trace-report.js  # 痕迹体检（--human 20 可录真人对照，会开窗）
 node scripts/fingerprint-audit.js --sites  # 残余指纹审计（隔离桌面，公开检测页对照）
-node src/cli.js observe --url https://example.com --json          # 默认：地图 + 20 节点
-node src/cli.js observe --url https://example.com --focus '登录'   # 全页找
-node src/cli.js observe --url https://example.com --level compact  # 只列可交互元素（≤60）
-node src/cli.js extract --url https://example.com --spec '{"mode":"links"}'   # 确定性抽取：fields/table/links/text
-cat pass.txt | node src/cli.js vault set saucedemo                 # 凭据加密存 <state>/vault.json（不进 profile，不回显）
-node src/cli.js ocr --url https://example.com --json               # 截图 OCR（Windows）
-IPSENAV_LLM_API_KEY=sk-... node src/cli.js ask --url https://example.com --task "这页是做什么的？"
-node src/cli.js eval --url https://example.com --expr 'document.title' --world isolated
-node src/cli.js ext install ./my-extension   # 或 Web Store ID / .crx / .zip
-node src/cli.js act --url https://example.com --file steps.json --extension ./my-extension
-node src/cli.js observe --url https://www.saucedemo.com/ --profile work   # 持久 profile：登录态跨会话
-node src/cli.js profile list                 # 有哪些持久 profile、谁在用
-node src/cli.js profile rm work              # 删登录态（被占用时拒绝）
-cat ipsenav-login.json | node src/cli.js login --profile work   # 扩展导出的 cookie → 持久 profile（不用密码）
-node src/cli.js login --profile work --browser                 # 内置无痕浏览器里登录 → 只复制 cookie（关闭即销毁上下文并删目录）
+ipsenav observe --url https://example.com --json          # 默认：地图 + 20 节点
+ipsenav observe --url https://example.com --focus '登录'   # 全页找
+ipsenav observe --url https://example.com --level compact  # 只列可交互元素（≤60）
+ipsenav extract --url https://example.com --spec '{"mode":"links"}'   # 确定性抽取：fields/table/links/text
+cat pass.txt | ipsenav vault set saucedemo                 # 凭据加密存 <state>/vault.json（不进 profile，不回显）
+ipsenav ocr --url https://example.com --json               # 截图 OCR（Windows）
+IPSENAV_LLM_API_KEY=sk-... ipsenav ask --url https://example.com --task "这页是做什么的？"
+ipsenav eval --url https://example.com --expr 'document.title' --world isolated
+ipsenav ext install ./my-extension   # 或 Web Store ID / .crx / .zip
+ipsenav act --url https://example.com --file steps.json --extension ./my-extension
+ipsenav observe --url https://www.saucedemo.com/ --profile work   # 持久 profile：登录态跨会话
+ipsenav profile list                 # 有哪些持久 profile、谁在用
+ipsenav profile rm work              # 删登录态（被占用时拒绝）
+cat ipsenav-login.json | ipsenav login --profile work   # 扩展导出的 cookie → 持久 profile（不用密码）
+ipsenav login --profile work --browser                 # 内置无痕浏览器里登录 → 只复制 cookie（关闭即销毁上下文并删目录）
 node scripts/agent-demo.js    # observe → 决策 → act 循环（真实站点）
-node src/cli.js cleanup       # 清理临时 profile / 桌面宿主 / 通知区与开始菜单痕迹（不动持久 profile）
+ipsenav cleanup               # 清理临时 profile / 桌面宿主 / 通知区与开始菜单痕迹（不动持久 profile）
 ```
 
-不想下载可以 `node src/cli.js up --system`（用系统 Chrome），或用 `--from <zip>` 离线安装。
+不想下载可以 `ipsenav up --system`（用系统 Chrome），或用 `--from <zip>` 离线安装。
 
 ## 术语
 
@@ -141,3 +158,11 @@ node src/cli.js cleanup       # 清理临时 profile / 桌面宿主 / 通知区�
 | **人头** | human-in-the-loop：人可以看画面、可以接管操作，人在环时产生真实操作痕迹 |
 | **痕迹** | 网站能观测到的交互残留：事件序列、时序、光标、焦点、环境指纹 |
 | **三原语** | 鼠标、键盘、观察——完备的最小动作集 |
+
+## 许可证
+
+Ipsenav 以 **GNU GPL v3 或更高版本**（`GPL-3.0-or-later`）发布，完整文本见 [LICENSE](LICENSE)。你可以按 GPLv3 或任何更高版本再分发分支。
+
+Copyright (C) 2026 42ANS WORKSHOP
+
+本程序是自由软件：你可以按自由软件基金会发布的 GNU 通用公共许可证条款再分发和/或修改它，条款为第 3 版或（由你选择）任何更高版本。本程序按“原样”分发，不附带任何担保；详见 [LICENSE](LICENSE)。

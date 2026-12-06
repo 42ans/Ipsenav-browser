@@ -86,6 +86,22 @@ test('screenshot：clip 精确裁剪 + jpeg 质量', async () => {
   assert.deepEqual([size.width, size.height], [300, 120]);
 });
 
+test('screenshot：clip 数组 [x, y, w, h] 是对象写法的语法糖', async () => {
+  const target = path.join(OUT_DIR, 'clip-array.png');
+  const result = await client.screenshot(sessionId, {
+    saveTo: target,
+    clip: [10, 20, 300, 120],
+  });
+
+  assert.deepEqual([result.width, result.height], [300, 120]);
+  assert.deepEqual(
+    { x: result.clip.x, y: result.clip.y, width: result.clip.width, height: result.clip.height },
+    { x: 10, y: 20, width: 300, height: 120 },
+  );
+  const size = imageSize(readFileSync(target));
+  assert.deepEqual([size.width, size.height], [300, 120]);
+});
+
 test('screenshot：未知选择器报 TARGET_NOT_FOUND，坏 clip 报 INVALID_ARGUMENT', async () => {
   await assert.rejects(
     () => client.screenshot(sessionId, { selector: '#does-not-exist' }),

@@ -41,11 +41,17 @@ function describeNavigationError(errorText, url) {
 const MAX_CAPTURE_SIDE = 16384;
 const MAX_CAPTURE_PIXELS = 64_000_000;
 
-/** 裁切参数归一化：文档坐标，宽高必须为正。 */
+/** 裁切参数归一化：文档坐标，宽高必须为正；数组 [x, y, width, height] 是对象写法的语法糖。 */
 function normalizeClip(clip) {
-  const numbers = ['x', 'y', 'width', 'height'].map((key) => Number(clip?.[key]));
+  const source = Array.isArray(clip)
+    ? { x: clip[0], y: clip[1], width: clip[2], height: clip[3] }
+    : clip;
+  const numbers = ['x', 'y', 'width', 'height'].map((key) => Number(source?.[key]));
   if (!numbers.every((value) => Number.isFinite(value))) {
-    throw new IpsenavError(Codes.INVALID_ARGUMENT, 'clip 需要 {x, y, width, height}（文档坐标，CSS 像素）');
+    throw new IpsenavError(
+      Codes.INVALID_ARGUMENT,
+      'clip 需要 {x, y, width, height} 或 [x, y, width, height]（文档坐标，CSS 像素）',
+    );
   }
   const [x, y, width, height] = numbers;
   if (width <= 0 || height <= 0) {
@@ -56,7 +62,7 @@ function normalizeClip(clip) {
     y,
     width,
     height,
-    ...(Number(clip.scale) > 0 ? { scale: Number(clip.scale) } : {}),
+    ...(Number(source.scale) > 0 ? { scale: Number(source.scale) } : {}),
   };
 }
 
@@ -1532,7 +1538,7 @@ export class Session {
 
   /**
    * 截图，只回 buffer（observe / CLI 的老接口）。
-   * @param {{format?: 'png'|'jpeg', quality?: number, fullPage?: boolean, clip?: {x: number, y: number, width: number, height: number, scale?: number}, selector?: string, scale?: number}} [options]
+   * @param {{format?: 'png'|'jpeg', quality?: number, fullPage?: boolean, clip?: {x: number, y: number, width: number, height: number, scale?: number}|[number, number, number, number], selector?: string, scale?: number}} [options]
    * @returns {Promise<Buffer>}
    */
   async screenshot(options = {}) {

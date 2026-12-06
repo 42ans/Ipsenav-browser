@@ -1,9 +1,25 @@
+![42ANS Workshop](assets/brand/logo-horizontal-banner.svg)
+
 # Ipsenav 浏览器
 
 给 DSH 的智能体一个**真实 Chrome**：分回合观察、操作、抽取页面，并把"已经登录"的状态保存进持久 profile。
 
-浏览器由 Ipsenav 启动（默认固定版本 Chrome for Testing），工具通过本机 Ipsenav 仓库的
-`node src/cli.js serve`（stdio JSON-RPC）驱动它。
+整个仓库拆成两个包：仓库根目录是 **`ipsenav-browser-core`**（浏览器引擎与 CLI），本目录是 **`dsh-plugin-ipsenav-browser`**（DSH 适配层）。插件本身不含浏览器实现，用核心的 `node src/cli.js serve`（stdio JSON-RPC）驱动浏览器。
+
+DSH 的插件列表与设置页显示 **Ipsenav 浏览器** / **Ipsenav Browser**，名称来自 `locale/zh.json` 与 `locale/en.json` 的 `meta.title`。`package.json` 必须保留 `./locale/*.json` 导出，否则 DSH 会静默回退为包名。
+
+## 安装
+
+```sh
+dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
+```
+
+- 插件把 `ipsenav-browser-core` 声明为自己的依赖，会一起装下来，不用另外 clone 仓库或填路径。
+- 要求 DSH `>=0.2.2-rc.5 <0.3.0`（`engines.dsh`）、Node `>=22`。版本不符时 `dsh plugin` 会拒绝安装或激活，而不是装完崩溃。
+- 第一次打开浏览器时，core 把固定版本的 Chromium 下载到状态目录（约 210MB），之后复用；离线或需要指定构建见 core 的 README。
+- 从源码 checkout 安装：`dsh plugin --profile <profile> add ./dsh/dsh-plugin-ipsenav-browser`，此时插件按 `<core>/dsh/dsh-plugin-ipsenav-browser/` 的位置向上找到同一个仓库的 core。
+
+核心目录按这个顺序解析，第一个存在的赢：设置页的「核心目录」→ `IPSENAV_DSH_REPO` → 随插件安装的 `ipsenav-browser-core` → 同仓库的 core。全都没有时工具返回 `CORE_NOT_FOUND`，并提示该装什么。
 
 ## 工具
 
@@ -24,7 +40,7 @@
 插件随包带一个 skill：**`ipsenav-browser`**。它不在每次请求里占上下文，只有模型判断"要操作浏览器"时才加载（DSH 的 skill 目录会列出它），内容是一份操作手册：默认循环、`focus` 正则/结构化查询、`compact + ref`、`extract` 读数据、`eval` 的边界、错误恢复、扩展与登录态。
 
 - 目录项由插件在启动时用 `ctx.skills.register(...)` 注册，文件在 [`skills/ipsenav-browser/SKILL.md`](skills/ipsenav-browser/SKILL.md)；改完手册要重载插件（或重启 DSH）才会读到新正文。
-- 工具描述只保留路由级信息并指向这个 skill；细节按需加载，避免把整本手册塞进每次请求。
+- 工具描述只保留路由级信息并指向这个 skill；细节由 skill 按需加载。
 - 典型用法：模型先 `ipsenav_observe {focus:"登录|提交"}` 只取命中，再 `ipsenav_observe {level:"compact"}` 拿 ref，最后 `ipsenav_act` 按 ref 点；不再靠"按文本点"或 `eval` 里的 DOM 点击。
 - 找控件的第五级是 `point:[x,y]`（顶层视口 CSS 像素），只给 DOM 完全够不到的控件：跨域 iframe（OOPIF）、Canvas、封闭 shadow root 里的第三方组件。`compact` 回 `interactive:0`、或 `frame.list` 只有 `about:blank` 探针时，手册会指向截图 + point。
 
@@ -32,8 +48,8 @@
 
 - 截图和录屏都**写文件**，不把 base64 塞进上下文；返回的是绝对路径 + 尺寸，可以直接在回答里引用或再读取。
 - 默认落在 `<临时目录>/ipsenav-dsh/`（文件名带时间戳），可用 `IPSENAV_DSH_MEDIA_DIR` 换目录，也可以在调用时传 `path`。
-- 截图：默认当前视口；`fullPage` 抓整个文档（超长页面会被截断并在 `clamped` 里说明）；`selector` 抓单个元素；`clip` 用文档坐标 `[x, y, w, h]` 精确裁。
-- 录屏：`start` 后立刻开始采集（默认 10fps，`maxMs` 到点自动停），`stop` 写文件。画面来自浏览器自己的渲染，编码器跑在同一个浏览器的**离屏窗口**里——不会多出标签页、不抢被录页面的焦点，`.webm` 带正确时长、可拖动进度条。
+- 截图：默认当前视口；`fullPage` 抓整个文档（超长页面会被截断并在 `clamped` 里说明）；`selector` 抓单个元素；`clip` 用文档坐标 `[x, y, w, h]` 精确裁（也接受 `{x, y, width, height}`）。
+- 录屏：`start` 后立刻开始采集（默认 10fps，`maxMs` 到点自动停），`stop` 写文件。画面来自浏览器自己的渲染，编码器跑在同一个浏览器的**离屏窗口**里，窗口位于隔离桌面、屏幕外：不会多出标签页，也不抢被录页面的焦点；`.webm` 带正确时长和可拖动进度条。
 
 ## 扩展
 
@@ -42,7 +58,7 @@
 - 装过的扩展会在会话重开（`ipsenav_session {action:"close"}` 后再次调用、或换 profile）时自动重装；插件进程重启后这份清单不保留，需要重新安装——运行时装的扩展不跨浏览器进程。
 - 已打开的页面需要重新加载才会执行 content script：用 `ipsenav_act` 的 `navigate` 或 `reload` 刷新。
 - 扩展是任意代码，来源是否可信由调用方负责（与核心一致，不做签名校验）；扩展只装在当前会话的浏览器里，**不碰你日常使用的 Chrome**。
-- 系统 Chrome 137+ 已移除 `--load-extension`，所以这里走运行时 `Extensions.loadUnpacked`；本机没装固定版本 CfT 时用的就是系统 Chrome（158 实测可用）。Web Store ID 需要能连 `clients2.google.com`，连不上时优先用本地目录 / `.zip` / `.crx`。
+- 系统 Chrome 137+ 已移除 `--load-extension`，所以这里走运行时 `Extensions.loadUnpacked`；本机没装固定版本 CfT（Chrome for Testing）时用的就是系统 Chrome（Chrome 158 实测可用）。Web Store ID 需要能连 `clients2.google.com`，连不上时优先用本地目录 / `.zip` / `.crx`。
 - **操作扩展 UI**：`install` / `list` 会返回 `pages`（popup / options / sidePanel）。扩展页可以当标签页打开：`ipsenav_act {op:"tab.open", url:"chrome-extension://<id>/popup.html"}`；工具里的按钮、输入框和普通网页一样用 `observe` / `act` 操作。
 - **工具栏弹窗**：`ipsenav_extension {action:"popup", id:"<id>"}` 会先打开扩展页标签，在扩展上下文里调 `chrome.action.openPopup()`，再把真正的工具栏弹窗切成当前目标（viewport 约 244×114）。之后 `observe` / `act` / `screenshot` 都作用在弹窗上。弹窗**失去焦点就关**（切回别的标签、或扩展自己关闭），关闭后 target 失效，需要时再调一次 `popup`。
 - **content script 的 UI**（含 open shadow root）就是页面 DOM，`observe` 能看到、`act` 能点。
@@ -60,15 +76,29 @@
 - session cookie 导入时会改成 30 天后过期（否则关掉浏览器就丢）。
 - 登录窗口只在**用户明确要求**时出现；其余所有会话（`state` / `observe` / `act` / `extract`）都跑在隔离桌面，不会在你桌面上弹任何东西。
 
+## 设置页
+
+设置页在 **Plugins → Ipsenav 浏览器 → 配置** 打开（DSH 把插件自己的配置放在插件页，而不是 Settings）。可改的设置：
+
+| 设置 | 说明 |
+|---|---|
+| 核心目录 | `ipsenav-browser-core` 所在目录的绝对路径；留空时自动使用随插件安装的 core，解析不到再读 `IPSENAV_DSH_REPO` |
+| 默认 Profile | 登录态与扩展数据所在的 profile；留空时用 `IPSENAV_DSH_PROFILE` 或 `work` |
+| 截图与录屏目录 | 落盘目录；留空时用 `IPSENAV_DSH_MEDIA_DIR` 或 `<临时目录>\ipsenav-dsh` |
+| 动作超时 | 单次 `ipsenav_act` 的超时，10–600 秒，默认 180 |
+| 加载插件时打开浏览器 | 默认关闭；开启后保存设置或插件加载时立即打开会话 |
+
+保存后立即生效，不需要重启插件：设置写入当前 Profile 的插件配置，插件重建自己的运行时；正在使用的浏览器会话按新设置关闭，开启预打开时立即重开，否则下次调用工具时打开。离开页面时未保存的草稿丢弃。设置页底部有 42ANS WORKSHOP 标识和 GPL 许可信息。
+
 ## 默认值与配置
 
 | 项 | 默认 | 环境变量 |
 |---|---|---|
-| Ipsenav 仓库 | `<repo>` | `IPSENAV_DSH_REPO` |
+| 核心目录 | 随插件安装的 `ipsenav-browser-core` | `IPSENAV_DSH_REPO` |
 | profile | `work` | `IPSENAV_DSH_PROFILE` |
 | 截图 / 录屏目录 | `<临时目录>\ipsenav-dsh` | `IPSENAV_DSH_MEDIA_DIR` |
 
-普通会话走 Ipsenav 的隔离桌面（不可见、不打扰你）；登录窗口是唯一会占用你桌面的形态，且由用户的登录请求触发。录屏窗口在隔离桌面上、位于屏幕外，你看不到它。
+设置页的值优先于环境变量；设置页留空的项再回落到环境变量与上表默认值。核心目录多一步自动检测：留空时先解析随插件安装的 core（源码 checkout 则用同仓库的 core），解析不到才读环境变量。
 
 ## 已知限制
 
@@ -80,5 +110,13 @@
 - 扩展工具栏弹窗一次只有一个；每次 `popup` 都是新的 target id，弹窗关闭后旧 id 失效。`chrome.commands` 快捷键、原生右键菜单、side panel 真面板不在可操作范围（扩展页可以当标签页开）。
 - 跨域 iframe（OOPIF）不会出现在 `frame.list` 里，顶层 `observe` 也看不到它的控件（常见于验证码、嵌入式地图）；这时只能截图量视口坐标，用 `act {op:"click",point:[x,y]}`，坐标随布局变化会失效。
 - `ipsenav-browser` skill 的正文在插件启动时读取；改 `SKILL.md` 后要重载插件（或重启 DSH）才生效。skill 注册失败不会影响工具本身，只是模型少了一份手册。
-- 依赖本机 Ipsenav 仓库与其固定版本 Chrome；仓库不在默认路径时用 `IPSENAV_DSH_REPO` 指定。
-- 登录窗口借用你的桌面：它出现时别把它当成日常浏览器——它是无痕的，关掉就什么都不留。
+- 依赖随插件安装的 `ipsenav-browser-core` 与其固定版本 Chrome；核心不在自动检测到的位置时，用设置页的「核心目录」或 `IPSENAV_DSH_REPO` 指定。
+- 登录窗口会占用你的桌面，别把它当成日常浏览器。它是无痕的，关闭时会删除临时 profile。
+
+## 许可证
+
+Ipsenav 以 **GNU GPL v3 或更高版本**（`GPL-3.0-or-later`）发布，完整文本见 [LICENSE](LICENSE)。你可以按 GPLv3 或任何更高版本再分发分支。
+
+Copyright (C) 2026 42ANS WORKSHOP
+
+本程序是自由软件：你可以按自由软件基金会发布的 GNU 通用公共许可证条款再分发和/或修改它，条款为第 3 版或（由你选择）任何更高版本。本程序按“原样”分发，不附带任何担保；详见 [LICENSE](LICENSE)。

@@ -6,7 +6,15 @@
 
 **Ipsenav：给 LLM 的人类等价浏览器 I/O 层。**
 
-当前状态：**MVP 可运行（v0.21.1，零依赖）**。`src/` 是可执行实现，`docs/` 仍在描述长期方向；两者不一致时，先看 [mvp.md](mvp.md) 的实测，再谈设计。
+当前状态：**MVP 可运行（v0.22.0，零依赖）**。`src/` 是可执行实现，`docs/` 仍在描述长期方向；两者不一致时，先看 [mvp.md](mvp.md) 的实测，再谈设计。
+
+> v0.22.0 发布准备（2026-12-06）：**插件可发布 + 脚手架清理**——插件去掉 `private`、补 `engines.dsh`（`>=0.2.2-rc.5 <0.3.0`）与 `ipsenav-browser-core@^0.22.0` 依赖；核心按「设置页核心目录 → `IPSENAV_DSH_REPO` → 随插件安装的 core → 同仓库的 core」解析，不再硬编码 `<repo>`，全找不到时报 `CORE_NOT_FOUND`。`out/`（1.1MB / 109 项）删除，其中指纹证据迁到 `docs/evidence/fingerprint/`（只进仓库、不进 npm 包）；两个 README 补安装章节；新增 [14-release.md](14-release.md) 与 D40。测试 **192 项**（首轮 189 过 + 2 跳过 + 1 项轨迹时序抖动——当时并发在跑打包，单跑 `test/session.test.js` 18/18 过）。`npm pack --dry-run`：根包 95 文件 / 341KB，插件 26 文件 / 56KB，都不含 `docs/evidence`、`package-lock.json`、`node_modules`。
+
+> v0.22.0 / 插件 0.10.0：**包拆分 + DSH 显示名**——根包改为 `ipsenav-browser-core`（浏览器引擎 + CLI），DSH 适配层改为 `dsh-plugin-ipsenav-browser`。插件在 DSH 里显示 **Ipsenav 浏览器 / Ipsenav Browser**，由 `locale/<lang>.json` 的 `meta.title` 提供；`package.json` 必须保留 `"./locale/*.json": "./locale/*.json"` 导出，否则 DSH 会静默回退到包名。插件目录、profile 安装与 `plugins.row.config` 键同步更新；`test/dsh-plugin.test.js` 增加包名、显示名与 locale 导出断言，全量 **191 项**。
+
+> v0.21.2 / 插件 0.9.1：**`clip` 数组语法糖 + 插件页横向 Logo 居中**——插件工具 schema 一直把 `clip` 写成 `[x,y,width,height]`，模型也按数组调用，但 CLI 的 `normalizeClip` 之前只认 `{x,y,width,height}`，于是报 `INVALID_ARGUMENT`。现在两种写法都归一化，报错文案同时列出两种形式；`test/media.test.js` 新增 1 项，全量 **190 项**（188 过 + 2 跳过）。插件 README 顶部保留同一版横向 Logo，但改为居中、不特意放大：DSH 的详情文档会 `omitHtml`，裸 HTML 被省略，所以用一块透明的 1600×90 宽画布把横向 Logo 画在正中，图片按内容宽缩放时自然居中（内容栏 950px 时约 240px 宽、29px 高）。见 D38。
+
+> v0.9.0（插件）：**设置页 + GPL-3.0-or-later + 42ANS 品牌**——Plugins 页的 `plugins.row.config` 里可改仓库地址 / 默认 Profile / 截图录屏目录 / act 超时 / 预打开；五个字段都是 volatile，保存后插件不重挂、立即生效，运行时按新配置重建浏览器会话（预打开时立即重开，否则下次调用）。项目改为 GPLv3 或更高版本，根目录与插件各放 `LICENSE`；设置页页脚用 42ANS WORKSHOP 单行 Logo，README 顶部用 180px 小尺寸。新增 `test/dsh-plugin.test.js` 2 项，当时全量 **189 项**（187 过 + 2 跳过）。见 D37。
 
 > v0.21.1：**DOM 看不到的控件，`point` 是第五级（核心 / 插件 0.8.1）**——测试 LLM 在 Turnstile 上发现：`observe` 整页 0 可交互，`frame.list` 只有 `about:blank` 探针，`{op:"click", x, y}` 报错；改用 `{op:"click", point:[478,341]}` 后 25 个真实事件点中。根因是跨域 iframe（OOPIF）不在顶层 `frame.list` / AX 树里。现在手册把 `point:[x,y]` 写成 ref → selector → role+name → text 之后的第五级（顶层视口 CSS 像素；截图 1:1，thumb 除以 `image.scale`），`compact` 0 可交互、`focus` 零命中且无可交互节点、`frame.list` 只剩探针时都直接提示"截图 + point"；`x`/`y` 报错直接指向 `point:[x,y]`。跨域 iframe 实测：compact **0**、frame.list **1 个 frame**、point 点击 **29 个事件**、子 frame `postMessage` 回 `clicked`。测试 **187 项**（185 过 + 2 跳过，59.7s）。见 D3 补充与 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md) 第 16 节。
 
@@ -63,7 +71,7 @@ README.md
 | P1 最小闭环 | 完成（Windows 路线）：固定版本 Chromium 可自下载安装，默认在隔离桌面上有头启动，CDP 链路已通；Xvfb + XTest 未做 |
 | P2 契约实现 | 基本完成：`act`/`observe`/`extract`/`state` + 增量、遮挡、多标签、对话框、上传下载、历史、视口、拖拽（指针式 + HTML5 投放）、iframe、视觉层 L1/L2、事件订阅、目标解析与高阶工具、开发者脚本、扩展加载、**观察 v2（outline/focus/cursor）与 OCR**、**LLM brief（自由文本）**、**持久 profile（v0.12）**、**崩溃自愈（v0.13）**、**extract 与 compact（v0.15）**、**登录态导入（v0.16）**、**内置登录窗口（v0.17）**、**截图与录屏（v0.19）**；L3 实时帧流未做 |
 | P3 拟人层 | 部分：轨迹与时序已可量化，滚动惯性已做；v0.8 补齐键盘/IME/指针细节；v0.15 补了过冲/修正与非均匀步进（`dt` 离散度 0.55）；**真人对照基线仍未采集**（`trace-report.js --human 20`） |
-| P4 宿主集成 | **Host-only 插件已落地**：`dsh/ipsenav-browser/`（`@local/ipsenav-browser` v0.8.1，**9 个** `ipsenav_*` 工具 + 1 个随包 skill `ipsenav-browser`：state / observe / screenshot / record / act / extract / session / extension / login），已装进 profile；`state`/`observe`/`act`/`extract`/`session` 与真实站点（42ans.com）登录态转移均实测通过；截图/录屏已实测（D33）；扩展安装（D34）与扩展 UI（`popup` / `pages` / `tab.*`，D35）已实测；使用手册与检索优先观察（D36）已实测；`point` 第五级与跨域 iframe 边界（v0.21.1）已实测；Client UI / 登录按钮未做 |
+| P4 宿主集成 | **Host 插件 + 设置页已落地**：`dsh/dsh-plugin-ipsenav-browser/`（`dsh-plugin-ipsenav-browser` v0.10.0，**9 个** `ipsenav_*` 工具 + 1 个随包 skill `ipsenav-browser` + 一个 `plugins.row.config` 设置页：核心路径 / 默认 Profile / 截图录屏目录 / act 超时 / 预打开），已装进 profile；`state`/`observe`/`act`/`extract`/`session` 与真实站点（42ans.com）登录态转移均实测通过；截图/录屏已实测（D33）；扩展安装（D34）与扩展 UI（`popup` / `pages` / `tab.*`，D35）已实测；使用手册与检索优先观察（D36）已实测；`point` 第五级与跨域 iframe 边界（v0.21.1）已实测；设置页与 GPL 许可（D37）已落地；`clip` 数组语法糖与插件页横向 Logo 居中（D38）已落地；会话面板 / 登录按钮未做 |
 | P5 人头通道 | 未开始（隔离桌面已具备"切到 visible 就能接管"的基础） |
 
 实现与实测见 [mvp.md](mvp.md)；痕迹体检见 [mvp.md](mvp.md) 第 6 节。
@@ -72,7 +80,7 @@ README.md
 
 > **2026-12-01 所有者调整了顺序：先搭 DSH 插件第一版**（见 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md)）；真人基线与游戏验收顺延到插件之后，仍然一次都没跑。
 >
-> **2026-12-01：插件第一版已落地并装上**（`dsh/ipsenav-browser/`，Host-only，6 个工具）。实测：`state` / `observe` / `act` / `extract` / `session` / `login begin→commit→cancel`；真实站点登录态转移已跑通（www.42ans.com：导入 2 条 cookie，新会话即为登录态）；CfT 测试版横幅已用 `--disable-infobars` 关掉（D29）；登录页跑在无痕 OTR 上下文（D30；`--incognito` 开关对新建 target 无效）。**弹可见窗口必须先得到用户明确同意**——验证时未经提醒弹过一次，用户明确要求不要再打扰。
+> **2026-12-01：插件第一版已落地并装上**（`dsh/dsh-plugin-ipsenav-browser/`，Host-only，6 个工具）。实测：`state` / `observe` / `act` / `extract` / `session` / `login begin→commit→cancel`；真实站点登录态转移已跑通（www.42ans.com：导入 2 条 cookie，新会话即为登录态）；CfT 测试版横幅已用 `--disable-infobars` 关掉（D29）；登录页跑在无痕 OTR 上下文（D30；`--incognito` 开关对新建 target 无效）。**弹可见窗口必须先得到用户明确同意**——验证时未经提醒弹过一次，用户明确要求不要再打扰。
 >
 > **2026-12-02：内嵌登录视图已撤回**（D32，插件 0.4.0）。D31 的帧 + 输入转发链路（`src/login-viewer.js`、插件 `viewer.js`/`client.js`、`login.view`/`login.input`/`login.navigate`、`IPSENAV_VIEWER_*`、`test/login-viewer.test.js`）全部删除；`login.begin` 只回 `surface:"window"`，登录就是 v0.17 的**可见**无痕窗口。撤回理由见 D32：**登录态归属**（WebUI 里 iframe 原生渲染 = 登录态在用户浏览器，插件两侧都读不到；磁盘 cookie 库被 App-Bound 挡住）、**站点拒绝被嵌入**（实测 `x-frame-options: DENY`；通用工具不能按站点写改写代理）、以及帧链路的维护面（`login.view` 单帧 42.1ms、5–8fps、IME 与坐标全要自己背）。插件回到纯 Host 半边。
 >
@@ -89,7 +97,7 @@ README.md
 3. **核心稳健性**——并发多会话实测、代理配置（会话崩溃自愈已在 v0.13 落地：同 profile 重启、回原 URL、不重放动作）；
 4. **扩展常驻**——插件 0.6.0 已能让模型给会话装扩展（运行时 `Extensions.loadUnpacked`，会话重开自动重装），0.7.0 起扩展 UI 也能操作（D35），但插件进程重启后清单不保留；持久 profile 下 Chrome 仍不会自动加载 unpacked 扩展（v0.12 实测）；要让"装一次可复用"真正成立，需要扩展缓存 + 启动策略，并补 Web Store 可达环境的验证；
 5. **跨平台**——Linux 用 Xvfb、macOS 用无窗口合成，先 spike 再决定；
-6. **DSH 适配器**——第一版已落地（`dsh/ipsenav-browser/`，见 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md) 第 11–13 节）：Host-only、9 个工具、单会话；下一步是 Client UI（登录按钮 / 会话面板）、多会话并发，以及在真实站点上验证 `login commit`；
+6. **DSH 适配器**——第一版已落地（`dsh/dsh-plugin-ipsenav-browser/`，见 [13-dsh-plugin-brief.md](13-dsh-plugin-brief.md) 第 11–16 节）：Host 插件 + 设置页、9 个工具、单会话；下一步是会话面板 / 登录按钮、多会话并发，以及在真实站点上验证 `login commit`；
 7. **观察者接口（可选，宿主侧）**——用 outline/compact/focus/cursor/ocr 驱动外部摘要/选焦模型；核心保持零模型、零依赖；
 8. **LLM observe 真实 API 验证**——v0.11 已用 `deepseek-flash` 跑过 8 个任务（概括/大页检索/OCR/整页总结/新闻检索/长文摘要/深层条款/负面问题，合计 10,079 tokens，约 2–3 分钱）；负面问题未编造。样本仍小，下一步扩大页面类型与问题类型，重点看证据截断时的召回质量。
 
@@ -162,9 +170,10 @@ README.md
 
 ## 版本管理
 
-仓库根即本目录（`<repo>`），分支 `main`，2026-12-01 建立首个提交（120 个文件，`chore: 初始化仓库（Ipsenav 0.17.0）`），尚无远程。
+仓库根即本目录（`<repo>`），分支 `main`，2026-12-01 建立首个提交（120 个文件，`chore: 初始化仓库（Ipsenav 0.17.0）`）。**尚无远程**：仓库建好后按 [14-release.md](14-release.md) 加 `origin`、打 tag、发 npm。
 
-- **绝不入库**：`.ipsenav/`（下载的 Chrome、`profiles/` 里是**真实登录 Cookie**）、`out/`、`node_modules/`、`*.log`；规则在 `.gitignore`，提交前用 `git status --short` 自查。
+- **发布**：两个包分别发 npm（core 先、插件后），步骤与"传什么"见 [14-release.md](14-release.md)；插件的 `dependencies` 必须等于 `^<核心版本>`，`test/dsh-plugin.test.js` 有一条断言盯着这件事。
+- **绝不入库**：`.ipsenav/`（下载的 Chrome、`profiles/` 里是**真实登录 Cookie**）、`out/`、`node_modules/`、`*.log`；规则在 `.gitignore`，提交前用 `git status --short` 自查。`docs/evidence/fingerprint/` 是例外：只进仓库、不进 npm 包（`files` 里有 `"!docs/evidence"`）。
 - **行尾统一 LF**：`core.autocrlf=false` + `.gitattributes`（`* text=auto eol=lf`）。Windows 上被 PowerShell 写过的文件会带 CRLF，提交前 `git diff --stat` 若出现整文件重写，先 `git add --renormalize .`。
 - **提交粒度**：一个提交一件事，实现与文档尽量分开；提交信息中文，一行摘要 + 需要时列表正文。
 - **提交身份**：仓库级占位 `Ipsenav Dev <dev@ipsenav.local>`；接远程仓库前换成真实身份（`git config user.name/user.email`）。

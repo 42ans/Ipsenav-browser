@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 40 320 320" width="16" height="16" role="img" aria-labelledby="t">
+  <title id="t">42ANS Workshop 标志（小尺寸实心版）</title>
+  <!-- 小尺寸是重画不是缩小：16–32px 用实心；四周留 20 单位安全区 -->
+  <path d="M200,60 L299,299 L60,200 L299,101 L200,340 L101,101 L340,200 L101,299 Z" fill="currentColor"/>
+</svg>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="96" height="96" role="img" aria-labelledby="t" color="#14161a">
+<title id="t">42ANS Workshop 标志（加载中）</title>
+<style>
+  .l42-star{stroke-dasharray:2095.54;animation:l42-draw 2400ms linear infinite}
+  @keyframes l42-draw{
+    0%{stroke-dashoffset:2095.54;animation-timing-function:linear}
+    24%{stroke-dashoffset:0;animation-timing-function:linear}
+    78%{stroke-dashoffset:0;animation-timing-function:cubic-bezier(.45,0,.55,1)}
+    97%{stroke-dashoffset:2095.54}
+    100%{stroke-dashoffset:2095.54}
+  }
+  @media (prefers-reduced-motion:reduce){.l42-star{animation:none}}
+</style>
+<path class="l42-star" d="M200,60 L299,299 L60,200 L299,101 L200,340 L101,101 L340,200 L101,299 L200,60 L209.95,84.02" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linejoin="miter" stroke-miterlimit="4"/>
+</svg>

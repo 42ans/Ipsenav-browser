@@ -1,0 +1,55 @@
+{
+  "name": "dsh-plugin-ipsenav-browser",
+  "version": "0.10.0",
+  "type": "module",
+  "description": "DeepSeek Harness plugin for Ipsenav Browser: observe, drive, screenshot, record, and extend a real Chrome in turns, with a persistent login profile, a visible incognito login window, and a settings page.",
+  "license": "GPL-3.0-or-later",
+  "author": "42ANS WORKSHOP",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "browser",
+    "browser-automation",
+    "agent",
+    "chrome"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./assets/*": "./assets/*"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "assets",
+    "README.md",
+    "LICENSE",
+    "skills"
+  ],
+  "engines": {
+    "node": ">=22",
+    "dsh": ">=0.2.2-rc.5 <0.3.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.19.0",
+    "ipsenav-browser-core": "^0.22.0"
+  }
+}

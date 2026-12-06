@@ -1,8 +1,21 @@
 {
-  "name": "ipsenav",
-  "version": "0.21.1",
+  "name": "ipsenav-browser-core",
+  "version": "0.22.0",
   "type": "module",
-  "description": "Ipsenav: a human-equivalent browser I/O layer for LLMs",
+  "description": "Ipsenav Browser core: a human-equivalent browser I/O layer and CLI for LLMs",
+  "license": "GPL-3.0-or-later",
+  "author": "42ANS WORKSHOP",
+  "keywords": [
+    "browser",
+    "browser-automation",
+    "cdp",
+    "chrome",
+    "agent",
+    "llm",
+    "cli",
+    "fingerprint",
+    "human-like"
+  ],
   "bin": {
     "ipsenav": "./src/cli.js"
   },
@@ -12,11 +25,14 @@
   "files": [
     "src",
     "docs",
+    "!docs/evidence",
     "fixtures",
     "extensions",
     "scripts",
+    "assets",
     "runtime.json",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "test": "node --test",

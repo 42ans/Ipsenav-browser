@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Ipsenav Browser",
+    "description": "Lets the agent observe, drive, screenshot, record, and extend a real Chrome in turns through Ipsenav Browser. You log in through a visible window, and the plugin copies only the cookies into a persistent profile. The settings page covers the core path, default profile, media folder, and action timeout."
+  }
+}

@@ -57,18 +57,18 @@
 
 | 决定 | 默认 | 理由 |
 |---|---|---|
-| 插件形态 | **Host-only bundle**（无 Client UI、无面板按钮） | 最小可用；UI 放第二版 |
+| 插件形态 | **Host 插件 + 0.9.0 的 `plugins.row.config` 设置页**（无会话面板 / 登录按钮） | 最小可用；会话 UI 放第二版 |
 | 工具 | 9 个：`ipsenav_observe` / `ipsenav_act` / `ipsenav_extract` / `ipsenav_state` / `ipsenav_session` / `ipsenav_login` / `ipsenav_screenshot` / `ipsenav_record` / `ipsenav_extension`（0.6.0 起补扩展，0.7.0 起补扩展 UI） | 覆盖"看 / 动 / 抽 / 状态 / 会话 / 登录 / 截图 / 录屏 / 扩展 / 扩展 UI" |
 | 工具前缀 | `ipsenav_` | 避免和其他插件的 `browser_*` 撞名 |
 | 会话 | 插件进程内**一个** session，首次调用惰性 `session.open`；`ipsenav_session` 可 open/close/status | 简单；多 agent 并发留到下一版 |
-| profile | 默认 `work`；环境变量 `IPSENAV_DSH_PROFILE` 可覆盖；`ipsenav_session({action:"open", profile})` 可换 | 登录态要跨会话，一次性 profile 没意义 |
-| 仓库路径 | 默认 `<repo>`；环境变量 `IPSENAV_DSH_REPO` 覆盖 | 本机固定；将来可做 Config |
+| profile | 默认 `work`；环境变量 `IPSENAV_DSH_PROFILE` 可覆盖；`ipsenav_session({action:"open", profile})` 可换；0.9.0 起设置页可改 | 登录态要跨会话，一次性 profile 没意义 |
+| 仓库路径 | 0.10.0 起自动解析：设置页核心目录 → `IPSENAV_DSH_REPO` → 随插件安装的 core → 同仓库的 core（此前硬编码 `<repo>`） | 别人也能装上；已做 Config，见 D40 |
 | 浏览器模式 | 普通会话不传 mode → 默认隔离桌面（不可见）；登录窗口 `login.begin` 默认 visible | 不打扰用户；登录必须可见 |
 | 登录入口 | 只给工具（`begin/commit/cancel`），工具描述写明"仅当用户明确要求登录时调用" | 第一版没有 UI；UI 按钮放第二版 |
 | 观察默认 | `outline`（20 节点 / ≤6KB） | 省 token |
 | 结果返回 | JSON（截断过长文本）；不返回 cookie 值 | 与核心契约一致 |
 
-**不做（第一版）**：Client UI / 登录按钮 / 会话面板、图标面板（bundle 仍要有 locale + icon）、多 profile 并发、事件订阅工具、L3 帧流、localStorage 登录态。
+**不做（第一版）**：会话 UI（登录按钮 / 会话面板）、图标面板（bundle 仍要有 locale + icon）、多 profile 并发、事件订阅工具、L3 帧流、localStorage 登录态。0.9.0 只补设置页与 GPL 许可，不补会话 UI。
 
 ## 4. DSH 插件机制（已核实的事实）
 
@@ -80,24 +80,30 @@
 - DSH 文档 skill 路径：`%USERPROFILE%\AppData\Local\npm-cache\_npx\<npx-hash>\node_modules\@deepseek-ai\dsh-agent-preset\skills\dsh-doc`。
   压缩后先 `skill` 加载 `dsh-doc`，再读 `references/host-plugin.md`、`references/plugin-development.md`、`references/user-actions.md`（第二版 UI 时）、`references/verification.md`。
 
-### 4.2 Bundle 结构（Host-only）
+### 4.2 Bundle 结构（Host 插件 + 设置页）
 
 ```
-dsh/ipsenav-browser/
-  package.json          # name @local/ipsenav-browser, type module, dsh.bundle.patch
-  cordis.patch.yml      # - insert: [{ id: ipsenav-browser, name: '@local/ipsenav-browser', config: {} }]
+dsh/dsh-plugin-ipsenav-browser/
+  package.json          # name dsh-plugin-ipsenav-browser, type module, dsh.bundle.patch
+  cordis.patch.yml      # - insert: [{ id: ipsenav-browser, name: 'dsh-plugin-ipsenav-browser', config: {} }]
   index.js              # export const inject = ['tools']; export function apply(ctx) {...}
   locale/en.json        # meta.title / meta.description
   locale/zh.json
   icon.svg              # 原创；≤256KiB；包内路径
   README.md             # 详情页 fallback
+  client.js             # 0.9.0：plugins.row.config 设置页（Client 半）
+  assets/brand/         # 42ANS WORKSHOP 的 SVG 品牌资源
+  LICENSE               # GPLv3 全文（项目 GPL-3.0-or-later）
+  skills/               # 随包 skill ipsenav-browser
 ```
+
+> 0.9.0 增：`client.js`、`assets/brand/`、`LICENSE`，`package.json` 加 `dsh.client`、`./client` 与 `./assets/*` 导出、`@deepseek-ai/schemastery` 依赖；详见 D37。
 
 `package.json` 要点：
 
 ```json
 {
-  "name": "@local/ipsenav-browser",
+  "name": "dsh-plugin-ipsenav-browser",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -145,7 +151,7 @@ dsh/ipsenav-browser/
 
 ## 5. 实现步骤
 
-1. **建目录**：`<repo>\dsh\ipsenav-browser\`，按 4.2 写 package.json / patch / locale / icon / README。
+1. **建目录**：`<repo>\dsh\dsh-plugin-ipsenav-browser\`，按 4.2 写 package.json / patch / locale / icon / README。
 2. **写 index.js**：
    - `const REPO = process.env.IPSENAV_DSH_REPO ?? '<repo>'`；
    - `const PROFILE = process.env.IPSENAV_DSH_PROFILE ?? 'work'`；
@@ -227,9 +233,9 @@ dsh/ipsenav-browser/
 
 ### 产物
 
-`dsh/ipsenav-browser/`：`package.json`（`@local/ipsenav-browser` 0.1.0，`dsh.bundle.patch`）、`cordis.patch.yml`（insert `ipsenav-browser` 行）、`index.js`（零依赖，约 620 行）、`locale/en.json` + `locale/zh.json`、`icon.svg`（原创：窗口 + 指针）、`README.md`（Plugin Manager 详情页 fallback）。
+`dsh/dsh-plugin-ipsenav-browser/`：`package.json`（`dsh-plugin-ipsenav-browser` 0.1.0，`dsh.bundle.patch`）、`cordis.patch.yml`（insert `ipsenav-browser` 行）、`index.js`（零依赖，约 620 行）、`locale/en.json` + `locale/zh.json`、`icon.svg`（原创：窗口 + 指针）、`README.md`（Plugin Manager 详情页 fallback）。
 
-安装：`plugin_manager install_bundle target=<repo>\dsh\ipsenav-browser` → `application: applied`，`warnings: []`。profile `web` 里登记为 `link:<repo>/dsh/ipsenav-browser`。
+安装：`plugin_manager install_bundle target=<repo>\dsh\dsh-plugin-ipsenav-browser` → `application: applied`，`warnings: []`。profile `web` 里登记为 `link:<repo>/dsh/dsh-plugin-ipsenav-browser`。
 
 ### 与方案的两处偏离
 
@@ -290,7 +296,7 @@ dsh/ipsenav-browser/
 | 项 | 结果 |
 |---|---|
 | 工具 | `ipsenav_extension`：`list` / `install` / `remove`；来源 解压目录 / `.zip` / `.crx` / 32 位 Web Store ID，`http(s)` URL 需 `allowUntrusted:true` |
-| 底层 | 复用 v0.9 的 RPC `extensions.list/install/remove`；核心代码不动，改动只在 `dsh/ipsenav-browser/index.js` |
+| 底层 | 复用 v0.9 的 RPC `extensions.list/install/remove`；核心代码不动，改动只在 `dsh/dsh-plugin-ipsenav-browser/index.js` |
 | 会话策略 | 默认不装扩展；第一次 `install` 时关掉会话、带 `extensionRuntime:true` 重开（`--enable-unsafe-extension-debugging`），记住装过的 spec；之后安装/卸载不重开；会话重开时自动重装（运行时扩展不跨浏览器进程） |
 | 为什么走运行时 | 系统 Chrome 137+ 已移除 `--load-extension`；本机没装 pinned CfT，用的是系统 Chrome 158，`Extensions.loadUnpacked` 是唯一路径（实测可用） |
 | 实测（Chrome 158.0.8127.37，isolated desktop） | install **7ms**，id `ohemppiafjhhfglnjfnfdelpcggifdha`；本地页 content script 生效（`waitFor` 表达式 968ms 通过）；`list` 读到 `state:ENABLED` / `location:UNPACKED`；uninstall 后 0 条；`.zip` 来源装/卸正常；首次 `sessionReopened:true`、第二次不重开；`session close` 后 `list` 自动重装（同一 id） |
@@ -317,7 +323,7 @@ dsh/ipsenav-browser/
 | 项 | 结果 |
 |---|---|
 | 问题 | 测试 LLM 反馈：它绕开 `ipsenav_act` 的点击，直接 `eval` DOM——"按文本点会匹配上百个节点、点了没反应（同名标题/包裹层）""有些控件是隐藏的 `<input>`，工具捕捉不到"。但正确做法是 `observe` 拿 ref 按 ref 点，`eval` 只读工具拿不到的数据。缺的不是能力，是把"哪条路最省/失败下一步"讲清楚 |
-| 手册 | 新增 `dsh/ipsenav-browser/skills/ipsenav-browser/SKILL.md`；插件启动时 `ctx.inject(['skills'])` + `ctx.skills.register({name, description, content, path, source:'runtime', invocation})`。DSH 目录出现 `ipsenav-browser`，模型按需 `skill` 加载；工具描述末尾指向它。改手册后要重载插件或 DSH 才读到新正文 |
+| 手册 | 新增 `dsh/dsh-plugin-ipsenav-browser/skills/ipsenav-browser/SKILL.md`；插件启动时 `ctx.inject(['skills'])` + `ctx.skills.register({name, description, content, path, source:'runtime', invocation})`。DSH 目录出现 `ipsenav-browser`，模型按需 `skill` 加载；工具描述末尾指向它。改手册后要重载插件或 DSH 才读到新正文 |
 | 工具描述 | `ipsenav_observe` 明确"找具体内容传 `focus`（正则/对象，只回命中），操作控件用 `compact` 拿 ref"；`ipsenav_act` 明确"ref 第一、selector 第二、text/role 是启发式回退；eval 只读数据"；`ipsenav_extract` 明确"读正文优先用它"；`ipsenav_state` 明确"不描述页面内容" |
 | 核心改动 | `observe.maxChars`（≥500，按字符裁节点、标 `truncated`、omitted 累加）；文本定位优先可交互控件（按钮/链接/输入框或内部文本，没有才退回最小元素）；`click`/`fill` 结果带 `matches`/`covered`/`hint`（非交互文本、被遮挡、多匹配都直接给"改用 ref"） |
 | 实测（Chrome 158.0.8127.37） | 观察体积：form compact **651B** vs outline **2273B**；long **756B** vs **5558B**；dense compact 3077B / semantic 17587B。`focus:"登录\|提交"` 只回 **4 条**；`focus:{role:"button",regex:"提交"}` 回 **1 条**；`maxChars:1500` → dense focus **6 节点 / 1372 字符**、omitted 794。文本定位：同文标题+按钮页面，修复前点 `<span>`（`matches:3`、按钮无反应），修复后点按钮（`clicked=1`）；只有非交互 `<p>` 时 hint 明确说"命中的不是可交互控件" |
@@ -337,3 +343,23 @@ dsh/ipsenav-browser/
 | 边界 | `point` 是坐标，布局变化就失效，不能写进固定脚本；`frame.list` 不列跨域 OOPIF；封闭 shadow root 的 AX 可见性因浏览器/组件而异，手册写"不保证"；截图量坐标默认视口 1:1，`thumb` 有缩放；`point` 仍走拟人轨迹和真实按下/抬起 |
 | 测试 | `test/fidelity.test.js` 新增 1 项跨域 iframe（compact/frame.list/point/postMessage），错误用例补 `x`/`y` 断言；任务级未新增 fixture |
 | 版本 | 核心 `0.21.1`、插件 `0.8.1`；全量测试 **187 项**（185 过 + 2 跳过），59.7s |
+
+## 17. 实施记录（2026-12-05：clip 数组语法糖 + 插件页横向 Logo 居中，核心 0.21.2 / 插件 0.9.1）
+
+| 项 | 结果 |
+|---|---|
+| 问题 | 测试 LLM 按 `ipsenav_screenshot` 的 schema 传 `clip: [0, 820, 420, 130]`，CLI 报 `INVALID_ARGUMENT: clip 需要 {x, y, width, height}`——工具 schema 一直写的是数组，后端只认对象，schema 与实现相反 |
+| 核心改动 | `normalizeClip` 同时接受 `{x,y,width,height}` 与 `[x,y,width,height]`；数组归一化成对象，`scale` 仍从对象字段读；报错文案同时列出两种写法 |
+| 品牌 | 插件 README 顶部保留横向 Logo，改为居中、不特意放大：DSH 的 `DetailDocument` 用 `omitHtml:!0`，裸 HTML 会被省略，Markdown 图片又不能单独设居中；新增 `assets/brand/logo-horizontal-banner.svg`（1600×90 透明画布，横向 Logo 画在正中），按内容宽缩放时自然居中，内容栏 950px 时约 240px 宽 |
+| 测试 | `test/media.test.js` 新增 1 项数组 clip（与对象写法同尺寸、同 `clip` 回报）；全量 **190 项**（188 过 + 2 跳过） |
+| 版本 | 核心 `0.21.2`、插件 `0.9.1`；见 D38 |
+
+## 18. 实施记录（2026-12-06：包拆分 + DSH 显示名，核心 0.22.0 / 插件 0.10.0）
+
+| 项 | 结果 |
+|---|---|
+| 包拆分 | 根目录包名 `ipsenav-browser-core`（引擎 + CLI）；`dsh/dsh-plugin-ipsenav-browser/` 包名 `dsh-plugin-ipsenav-browser`（DSH 适配层）。插件通过设置页 `repo` / `IPSENAV_DSH_REPO` 指向核心 checkout，默认 `<repo>`（同日 D40 改为自动解析，不再硬编码） |
+| 显示名 | `locale/zh.json` 的 `meta.title = "Ipsenav 浏览器"`，`locale/en.json` 的 `meta.title = "Ipsenav Browser"`；包名、目录名与内部 `name = "ipsenav-browser"` 不再兼作显示名 |
+| 关键约束 | `package.json` 必须保留 `"./locale/*.json": "./locale/*.json"`，否则 DSH 不报错、静默回退为包名；`files` 也要包含 `locale/*.json` |
+| 同步点 | `client.js` 模块 id 与 `plugins.row.config` 键改为 `dsh-plugin-ipsenav-browser#ipsenav-browser`；`cordis.patch.yml` 的 row `name` 改为新包名；profile 由旧 `@local/ipsenav-browser` 链接改为新包链接 |
+| 测试 | `test/dsh-plugin.test.js` 新增包名、双语标题、locale 导出断言；全量 **191 项**（189 过 + 2 跳过） |

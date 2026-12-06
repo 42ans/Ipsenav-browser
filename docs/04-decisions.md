@@ -337,7 +337,7 @@
 
 ### D36 · 给 LLM 的使用手册：按需 skill + 检索优先的观察 + 结果内提示
 
-- **决策**：插件 0.8.0 随包带一个 skill **`ipsenav-browser`**（`dsh/ipsenav-browser/skills/ipsenav-browser/SKILL.md`），插件启动时用 `ctx.skills.register(...)` 注册；工具描述只保留路由信息并指向它。手册把默认工作流写成"先 `focus` 找、`compact` 拿 ref、`act` 按 ref 操作、`extract` 读数据；`eval` 只读数据，不用来点击/填表"，并列出错误→下一步、扩展/登录边界。核心 0.21.0 同步补三件事：`observe` 支持 `maxChars`（≥500，按字符裁节点并标 `truncated`）；文本定位优先可交互控件（按钮/链接/输入框，或它们内部的文本），没有控件才退回最小元素；`click` / `fill` 结果带 `hint`，覆盖"文本点到非交互元素""点击点被遮挡""文本/角色/选择器多匹配"。
+- **决策**：插件 0.8.0 随包带一个 skill **`ipsenav-browser`**（`dsh/dsh-plugin-ipsenav-browser/skills/ipsenav-browser/SKILL.md`），插件启动时用 `ctx.skills.register(...)` 注册；工具描述只保留路由信息并指向它。手册把默认工作流写成"先 `focus` 找、`compact` 拿 ref、`act` 按 ref 操作、`extract` 读数据；`eval` 只读数据，不用来点击/填表"，并列出错误→下一步、扩展/登录边界。核心 0.21.0 同步补三件事：`observe` 支持 `maxChars`（≥500，按字符裁节点并标 `truncated`）；文本定位优先可交互控件（按钮/链接/输入框，或它们内部的文本），没有控件才退回最小元素；`click` / `fill` 结果带 `hint`，覆盖"文本点到非交互元素""点击点被遮挡""文本/角色/选择器多匹配"。
 - **理由**：2026-12-02 测试 LLM 的反馈是——它绕开 `ipsenav_act` 的点击，直接 `eval` DOM，因为"按文本点会匹配上百个节点、点了没反应（同名标题/包裹层）"，且"有些控件是隐藏的 `<input>`，工具捕捉不到"。但正确做法是 `observe` 拿 ref 按 ref 点，CDP 只用来读 localStorage 这类工具不提供的数据。问题不在能力，在**引导**：工具描述把 text/selector/ref 并列，没有告诉模型哪条最省、失败时下一步是什么。手册按需加载（DSH 目录可见，模型判断是浏览器任务才读），比把整本手册塞进每次请求便宜；结果内 `hint` 则保证模型即使没读手册，第一次点空后也能拿到可执行的下一步。
 - **实测（2026-12-02，Chrome 158.0.8127.37，headless/隔离桌面）**：
   - 观察体积（fixture）：`form.html` compact **651B** / outline **2273B**（3.5×）；`long.html` compact **756B** / outline **5558B**（7.4×）；`dense.html` compact 3077B / semantic 17587B；
@@ -347,6 +347,47 @@
 - **边界**：skill 正文在插件注册时读入，改 `SKILL.md` 后要重载插件（或重启 DSH）才生效；`focus` 仍是"检索语法"（正则/字面量/角色/区域/ref/组合），没有 CSS selector 字段，自定义脚本只能走 `act {op:"eval",world:"isolated"}` 且只读；文本定位仍是启发式，`hint` 是提示不是保证；`maxChars` 只裁 `page.nodes`，不裁 `sections`/OCR/brief。
 - **验证**：全量测试见 [mvp.md](mvp.md)（新增文本定位 2 项、`maxChars` 1 项）；skill 在 DSH 目录可见、`skill` 工具可加载。
 - **状态**：已定（2026-12-02，核心 0.21.0 / 插件 0.8.0）。
+
+### D37 · 插件设置页、GPL 许可与 42ANS 品牌
+
+- **决策**：插件 0.9.0 增加一个 **Client 设置页**，注册在 DSH Plugins 页的 `plugins.row.config`（键 `dsh-plugin-ipsenav-browser#ipsenav-browser`），行页面负责标题/图标/面包屑，页面只画表单。暴露五个字段：`repo`（Ipsenav 仓库绝对路径）、`profile`（默认 Profile）、`mediaDir`（截图/录屏目录）、`actTimeoutSeconds`（10–600，默认 180）、`openOnStart`（默认关闭）。Host 用 `@deepseek-ai/schemastery` 声明 `Config`；设置值优先于环境变量，留空回落到 `IPSENAV_DSH_*` 与内置默认值。五个字段全部声明为 **volatile**：DSH 的 `settings.describe` 只把 volatile 字段投影进 `form.state`，普通字段根本不会出现在设置页；保存只更新运行中的配置引用并触发 `loader/volatile-update`，Host 不重挂插件。插件收到事件后重建运行时（关闭旧浏览器会话、重新注册工具）；`openOnStart` 开着就立即重开，否则下次调用按新配置打开。
+- **理由**：用户要求"开一个设置页，允许用户配置地址和默认行为，并提供许可证与品牌 Logo"。DSH 的约定是插件自己的配置放在 Plugins 页而不是 Settings（`ui-plugin-manager` 的 `plugins.row.config`），这样不需要新增设置命名空间，也能复用 `form.state` / `form.mutate` 的保存与校验语义。字段选的是插件里真实存在的全局量：仓库路径、默认 profile、媒体目录、act 超时与预打开行为；没有把只读的浏览器状态或每次调用参数伪装成设置。初期把字段写成普通 Config，实测 `form` 恒为 `undefined`，才确认必须 volatile。
+- **许可**：项目改为 **GPL-3.0-or-later**（GNU GPL v3，或由被许可人选择任何更高版本），根目录与插件目录各放一份 GPLv3 全文 `LICENSE`，`package.json` 写 `"license": "GPL-3.0-or-later"`，README 写标准"or later"声明。插件当时保持 `private: true`、未发布到 npm（该限制已在 D40 解除，许可不变）。
+- **品牌**：42ANS WORKSHOP 的横向单行 Logo 放在设置页页脚（`logo-horizontal.svg` 的内联路径，跟随 `currentColor`），README 顶部用 180×21.74 的小尺寸横向版（`logo-horizontal-small.svg`）；不用位图、不引入外部 CDN。
+- **实现**：`package.json` 增 `dsh.client`（`platform: "web"`、`immediately: true`、`inject: ["@deepseek-ai/dsh-client-ui-plugin-manager"]`）与 `./client` 导出；`client.js` 用 `window.__ModuleLoader__.load` 注册、`ctx.locale` 提供中英文字典；`index.js` 把 `REPO` / `DEFAULT_PROFILE` / 媒体目录 / act 超时改为运行时配置，并保留 `openOnStart` 的后台预热。样式只用 `--dsw-alias-*` 令牌，表单有标签、`aria-describedby`、错误文字与焦点回填。
+- **边界**：volatile 字段保存不会重挂插件，但会让正在使用的浏览器会话关闭并在下次调用时重建（运行时要换 repo/profile）；页面离开会丢草稿；`openOnStart` 只影响保存/加载后的预热，不改变工具惰性打开的默认；GPL 的"or later"写在程序声明与 README，GPLv3 许可证正文本身保持逐字不改。
+- **验证**：`Config.listConfigs` 返回该条目与五个字段；Client `plugins.row.config` 的 `dsh-plugin-ipsenav-browser#ipsenav-browser` 占用 active；禁用再启用插件后 `ipsenav_state` 能按 `work` profile 打开、`ipsenav_session close` 正常；新增 `test/dsh-plugin.test.js` 两项固定住"五字段 volatile"与"volatile 保存重建运行时、工具不重复、卸载后清空"；全量测试 **189 项**（187 过 + 2 跳过）。设置页表单的实际渲染仍需在已登录的 DSH 页面刷新后确认（本机浏览器会话没有 DSH 的认证 cookie，无法代替用户页面截图）。
+- **状态**：已定（2026-12-05，插件 0.9.0；未发布）。
+
+### D38 · `clip` 数组语法糖与插件详情页横向 Logo 居中
+
+- **决策**：`ipsenav_screenshot` 的 `clip` 同时接受对象 `{x, y, width, height}` 与数组 `[x, y, width, height]`（文档坐标、CSS 像素），两种写法等价；数组在 `normalizeClip` 里归一化成对象，`scale` 仍从对象字段读。报错文案改为同时列出两种形式。
+- **理由**：插件工具 schema 从 v0.19 起就把 `clip` 写成 `type: "array"`，模型按 schema 传数组，但 CLI 的 `normalizeClip` 只读 `clip.x` 等对象字段，于是合法调用被 `INVALID_ARGUMENT` 拒绝（用户截图里正是 `[0, 820, 420, 130]`）。这是 schema 与实现相反，不是模型犯错；`observe` 的 `region` 本来就用数组，接受数组也让工具族一致。
+- **品牌**：插件详情页 README 顶部保留横向 Logo，但改为居中，不特意放大——视觉宽度约等于内容栏的 1/4（内容栏 950px 时约 240px 宽、29px 高），比正文大一点，接近原来的 180px 小 Logo。DSH 的 `DetailDocument` 以 `omitHtml:!0` 渲染，裸 HTML 会被省略，Markdown 图片也不能单独设居中；所以新增 `assets/brand/logo-horizontal-banner.svg`：1600×90 的透明画布，把横向 Logo 画在正中；图片按内容宽缩放时，Logo 自然居中。
+- **实现**：`src/session.js` 的 `normalizeClip` 增加 `Array.isArray` 分支；`screenshot` 的 JSDoc、[03-contract.md](03-contract.md) 的 `clip` 行同步；`test/media.test.js` 增加数组写法用例；插件 README 首行换成 `logo-horizontal-banner.svg`，插件版本到 0.9.1。
+- **边界**：数组只取前 4 个数，多余项忽略；数组里不能带 `scale`（要倍率仍传 `scale` 参数）；非法长度/非数字仍报 `INVALID_ARGUMENT`。Logo 横幅是 `<img>`，`currentColor` 在图片上下文里是黑色，深色主题下不可见（与既有横向 Logo 相同）；没有为此引入位图或外部 CDN。
+- **验证**：`node --test test/media.test.js` 8 项全过（原对象 clip + 新数组 clip 尺寸与 `clip` 回报一致）；全量测试 **190 项**（188 过 + 2 跳过）。插件详情页的最终视觉仍需用户在已登录页面刷新后确认。
+- **状态**：已定（2026-12-05，核心 0.21.2 / 插件 0.9.1；未发布）。
+
+### D39 · 拆成 `ipsenav-browser-core` 与 `dsh-plugin-ipsenav-browser`
+
+- **决策**：仓库根目录是 **`ipsenav-browser-core`**（浏览器引擎、CLI、RPC、测试）；`dsh/dsh-plugin-ipsenav-browser/` 是 **`dsh-plugin-ipsenav-browser`**（DSH Host 适配层）。插件把 core 声明成自己的依赖，运行时按「设置页核心目录 → `IPSENAV_DSH_REPO` → 随插件安装的 core → 同仓库的 core」解析（D40 起不再有硬编码的 `<repo>`）。
+- **显示名**：DSH 列表与设置页读 `locale/zh.json` / `locale/en.json` 的 `meta.title`，分别为 **Ipsenav 浏览器** 与 **Ipsenav Browser**；包名、目录名和内部 `name = "ipsenav-browser"` 只做标识符。
+- **理由**：浏览器实现和 DSH 适配的发布节奏不同；包名带 `dsh-plugin-` 前缀能让 DSH 插件一眼可辨，核心包名则明确它是浏览器引擎而不是整个产品。显示名与包名分开，避免短包名与品牌名互相绑架。
+- **关键约束**：插件的 `package.json` 必须导出 `./locale/*.json` 并把它放进 `files`；缺这一行 DSH 不报错，只静默回退显示包名。`client.js` 的模块 id 和 `plugins.row.config` 键必须使用 `<package name>#<row id>`，即 `dsh-plugin-ipsenav-browser#ipsenav-browser`。
+- **验证**：`require.resolve('dsh-plugin-ipsenav-browser/locale/zh.json')` 指向插件目录；Host `Config.listConfigs` 返回新包名；Client `plugins.row.config` 的 `dsh-plugin-ipsenav-browser#ipsenav-browser` 占用 active；全量 **191 项**（189 过 + 2 跳过）。
+- **状态**：已定（2026-12-06，核心 0.22.0 / 插件 0.10.0）。分发方式见 D40。
+
+### D40 · 分发到 GitHub + npm +（可选）DSH 插件索引
+
+- **决策**：源码放 GitHub（仓库根就是 core，插件在其子目录）；两个包分别发 npm ——先 `ipsenav-browser-core`，再 `dsh-plugin-ipsenav-browser`；可选做一个静态插件索引给 DSH 的「发现」标签页。插件去掉 `private`、补 `engines.dsh` 与 core 依赖，从"本机专用"改成"能装"。
+- **理由**：`dsh plugin add` 认 npm、tarball、git 三种来源；npm 是唯一"装完即用、不需要构建授权"的路径。插件原先靠硬编码 `<repo>` 找核心，别人装上必然失败；把 core 声明成依赖并优先从 `node_modules` 解析，才可能被别人装成功。
+- **顺序**：core 必须先发——插件的 `dependencies` 指向 `ipsenav-browser-core@^0.22.0`，反过来装会解析失败。
+- **兼容边界**：`engines.dsh` 写 `>=0.2.2-rc.5 <0.3.0`，按 DSH 文档的语义在安装和 profile 启动时检查；0.3.0 之后需要重新验证并更新范围，不能默认兼容。
+- **索引**：DSH 不内置任何索引源，也没有第三方提交入口。要做就是自己写 `index.json`（format 1）+ `icons/`，放静态主机（GitHub Pages 等），用户打开实验性「自定义插件索引」后填 URL。`publishTimestamp` 取 npm 发布时间（Unix 秒），`engines.dsh` 与包内保持一致。
+- **不做**：不上架 Chrome Web Store（`extensions/login-export` 是可选辅助，加载解压目录即可）；不发 Docker 镜像、不做独立官网。
+- **清理**：`out/` 是评审/构建脚手架，指纹证据迁到 `docs/evidence/fingerprint/`（不进 npm 包），其余删除；`.ipsenav/` 是运行期数据（含真实登录 Cookie），只清 `cleanup` 能清的部分，不入库、不发布。
+- **状态**：已定（2026-12-06）。发布步骤见 [14-release.md](14-release.md)。
 
 ---
 
