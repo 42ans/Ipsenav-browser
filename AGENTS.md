@@ -10,7 +10,7 @@ Ipsenav：给 LLM 的人类等价浏览器 I/O 层。两个包：
 | 包 | 目录 | 内容 |
 |---|---|---|
 | `ipsenav-browser-core` | 仓库根 | 浏览器引擎、CDP、CLI、stdio JSON-RPC、测试 |
-| `dsh-plugin-ipsenav-browser` | `plugins/dsh-plugin-ipsenav-browser/` | DeepSeek Harness Host 插件（12 个工具 + 1 个 skill + 设置页） |
+| `dsh-plugin-ipsenav-browser` | `plugins/dsh-plugin-ipsenav-browser/` | DeepSeek Harness Host 插件（13 个工具 + 1 个 skill + 设置页） |
 
 插件把 core 声明成依赖，运行时按「设置页核心目录 → `IPSENAV_DSH_REPO` → 随插件安装的 core → 同仓库的 core」解析。
 
@@ -39,7 +39,7 @@ node src/cli.js demo              # 轨迹点击 + 填表（隔离桌面）
 
 ## 版本与发布
 
-当前：core `0.22.1`、插件 `0.11.0`。两者版本独立演进；插件的 `dependencies` 必须等于 `^<core 版本>`，测试会拦。
+当前：core `0.23.0`、插件 `0.12.0`。两者版本独立演进；插件的 `dependencies` 必须等于 `^<core 版本>`，测试会拦。
 
 ```bash
 # 1. 自检
@@ -48,10 +48,10 @@ node --test && npm pack --dry-run
 # 2. 升版本：core 改根 package.json；插件改 plugins/…/package.json（含 ^core 依赖）；测试会自动对齐
 
 # 3. GitHub：tag + Release（附件用 npm pack 产物）
-git tag -a v0.22.1 -m "ipsenav-browser-core 0.22.1" && git push origin v0.22.1
-git tag -a "dsh-plugin-ipsenav-browser@0.11.0" -m "插件 0.11.0" && git push origin "dsh-plugin-ipsenav-browser@0.11.0"
+git tag -a v0.23.0 -m "ipsenav-browser-core 0.23.0" && git push origin v0.23.0
+git tag -a "dsh-plugin-ipsenav-browser@0.12.0" -m "插件 0.12.0" && git push origin "dsh-plugin-ipsenav-browser@0.12.0"
 npm pack --pack-destination "$env:TEMP\rel"
-gh release create v0.22.1 "$env:TEMP\rel\*.tgz" --title "Ipsenav 0.22.1" --notes-file notes.md
+gh release create v0.23.0 "$env:TEMP\rel\*.tgz" --title "Ipsenav 0.23.0" --notes-file notes.md
 
 # 4. npm：先 core 后插件，必须在各自包目录里跑
 npm publish --userconfig "$env:TEMP\ipsenav-npmrc"

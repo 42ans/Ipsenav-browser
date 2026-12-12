@@ -1,6 +1,6 @@
 ---
 name: ipsenav-browser
-description: 网页可能有人机检测、内容要 JS 渲染、需要登录或点击，或者内置 web_fetch / web_search 给了 403、空壳、验证码时，先加载它再用 Ipsenav 的浏览器：ipsenav_webfetch 按 focus 取页面、ipsenav_search 多引擎搜索、ipsenav_script 跑 / 存工作区脚本；另有 focus 只回命中、compact+ref 点击、错误恢复与脚本格式。
+description: 网页可能有人机检测、内容要 JS 渲染、需要登录或点击，或者内置 web_fetch / web_search 给了 403、空壳、验证码时，先加载它再用 Ipsenav 的浏览器：ipsenav_webfetch 按 focus 取页面、ipsenav_search 多引擎搜索、ipsenav_script 跑 / 存工作区脚本、ipsenav_devtools 看控制台 / CSP / 网络失败；另有 focus 只回命中、compact+ref 点击、assert 断言、移动端视口、错误恢复与脚本格式。
 ---
 
 # Ipsenav 浏览器操作手册
@@ -27,7 +27,8 @@ description: 网页可能有人机检测、内容要 JS 渲染、需要登录或
 | `ipsenav_script` | `{action:"list"\|"run"\|"save"\|"show"\|"remove"}`：跑 / 存工作区 `.ipsenav/` 里的可复用脚本（见 §10） |
 | `ipsenav_observe` | 语义快照：`outline`（默认）/ `compact` / `focus` / `cursor` / `semantic` / `brief` / `ocr` / `thumb` / `region` |
 | `ipsenav_extract` | 确定性抽取：`fields` / `table` / `links` / `text`，不调模型 |
-| `ipsenav_act` | 一串动作原语（navigate / click / fill / key.text / waitFor / eval / tab.* …），支持坐标点击 |
+| `ipsenav_act` | 一串动作原语（navigate / click / fill / key.text / waitFor / eval / viewport.set / assert / devtools / tab.* …），支持坐标点击 |
+| `ipsenav_devtools` | 开发者工具面：console、未捕获异常、浏览器日志（CSP 违规 / 被拦请求）、失败与进行中的请求；`clear` 清零计数 |
 | `ipsenav_state` | 会话 / URL / 标签 / 加载 / 对话框 / 下载；不看页面内容 |
 | `ipsenav_screenshot` | 截图落盘（视口 / 整页 / 元素 / 裁剪），回路径与像素尺寸 |
 | `ipsenav_record` | 录屏 `.webm`：`start` → 操作 → `stop` |
@@ -40,7 +41,7 @@ description: 网页可能有人机检测、内容要 JS 渲染、需要登录或
 1. `ipsenav_state` —— 只看会话/URL/标签，很便宜；不要用它看页面内容。
 2. `ipsenav_observe` —— 知道要找什么就传 `focus`（见 §3）；要操作控件用 `level:"compact"`。如果 `compact` 返回 `interactive:0` 但画面上明显有控件，走 §3 的坐标兜底。
 3. `ipsenav_act` —— `{op:"click",ref:"e3"}`、`{op:"fill",ref:"e2",text:"…"}`，把 `waitFor` 放在同一次调用里。
-4. 用 `observe` / `extract` 验证结果，再走下一步。
+4. 用 `observe` / `extract` 验证结果，再走下一步。点完没反应、或页面看着坏了，用 `ipsenav_devtools {action:"summary"}` 看 console / logs / failed（见 §13）。
 
 任何 `act` 都会让上一轮 ref 失效。重新 `observe` 会复用索引缓存，通常只要几毫秒。
 
@@ -75,10 +76,10 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 1. **ref**：最新一次 `observe` 给的 `e3`。最稳，也最快。
 2. **selector**：页面有稳定 id/name 时用 `#submit`。
 3. **role + name**：`{role:"button",name:"提交"}`；多匹配时取第一个可交互元素（`strict:true` 会报 `TARGET_AMBIGUOUS`）。
-4. **text**：启发式回退。它会优先找可交互控件，但可能命中标题/包裹层。
+4. **text**：启发式回退。它会优先找可交互控件，但可能命中标题/包裹层。`matches` 是**不同目标数**（不是"含这段字的元素数"）；>1 时结果带 `candidates`，每条有 `path`（可直接当 `selector` 用）——同名控件用 `path` 点，或 `observe compact` 拿 ref。
 5. **point**：`{op:"click", point:[x,y]}`，DOM 完全够不到时的兜底：Canvas、视频、跨域 iframe（OOPIF）里的第三方组件（验证码、地图、富文本工具栏）。坐标是**顶层视口 CSS 像素**；用 `ipsenav_screenshot` 的视口截图量（1:1），`observe({level:"thumb"})` 更便宜但要除以 `image.scale`。坐标写成 `x`/`y` 会报 `INVALID_ARGUMENT`。
 
-`click`/`fill` 的结果里如果出现 `hint`、`covered:true`、`matches>1`，说明定位可能不精确：重新 `observe({level:"compact"})` 拿 ref，再点一次。
+`click`/`fill` 的结果里如果出现 `hint`、`covered:true`、`matches>1`，说明定位可能不精确：先看 `candidates[].path` 直接 `selector` 点，或重新 `observe({level:"compact"})` 拿 ref，再点一次；不要转去 `eval` 里点 DOM。
 
 ### DOM 看不到的控件（跨域 iframe / 封闭 shadow DOM / Canvas）
 
@@ -127,6 +128,7 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 | 验证码 / 风控页 | 站点在挡自动化 | 不要硬刷；告诉用户，或用 `ipsenav_login` 让用户亲自过 |
 | `SEARCH_UNAVAILABLE` | 所有引擎都没结果 | 换 `engine`，或直接用 `ipsenav_webfetch` 打开结果页 |
 | `SCRIPT_NOT_FOUND` / `SCRIPT_PARAM_MISSING` | 脚本名或参数不对 | `ipsenav_script {action:"list"}` 看可用脚本；缺的参数补上 |
+| `ASSERTION_FAILED` | `assert` 条件不成立，`checks` 里有每条 expected/actual | 看 `actual`：还没渲染完就给 `timeout`；真坏了就修流程/页面 |
 
 `act` 不会自动重试：失败结果里有失败步骤的 `index` 和已执行步数；已经执行的步骤不会回滚，带副作用的操作不要盲目重放。
 
@@ -166,12 +168,37 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 ```
 
 - `steps` 就是 `ipsenav_act` 的动作原语；字符串里 `{{q}}` 换成参数，`{{q:enc}}` 做 URL 编码。
+- 步骤里可以写 `{ "op": "assert", "text": "…" }` 与 `{ "op": "devtools", "action": "clear" }`：脚本自带成功判据，失败时 `run` 直接报 `ASSERTION_FAILED`（见 §11）。
 - `params` 声明过才能用；模板引用了没声明的参数，保存时就报错。
 - `extract` 在步骤全部成功后自动执行，等于顺带调一次 `ipsenav_extract`。
 - 保存前后都会校验：op 名、参数引用、名字、体积；坏脚本不会写进工作区，也不会影响别的脚本。
 - 脚本权限与 `ipsenav_act` 相同（能 eval 读数据、上传、开标签）。只运行自己或用户写的内容；从仓库里捡到的 `.ipsenav` 先 `show` 看一眼。
 
-## 11. 省 token / 省时间的习惯
+## 11. 断言、诊断与移动端
+
+"页面看起来对"要变成可检查的一步，用 `assert`；"页面底下坏了"用 `devtools` 看。
+
+```js
+ipsenav_act({ steps: [
+  { op: "devtools", action: "clear" },                 // 从这一步起重新计数
+  { op: "navigate", url: "https://example.com/post/1" },
+  { op: "assert", url: "/post/1", title: "帖子", timeout: 5000 },
+  { op: "assert", text: "发布成功", consoleErrors: 0, cspViolations: 0 },
+  { op: "assert", count: { selector: ".comment", min: 1, max: 50 } }
+]})
+```
+
+- 条件：`text` / `absent` / `selector` / `count:{selector, eq|min|max}` / `url` / `urlRegex` / `title` / `expression`；计数上限 `consoleErrors` / `pageErrors` / `cspViolations` / `networkFailures`（默认"不超过 N"）。
+- 计数只增不减，`{op:"devtools", action:"clear"}` 归零——想知道"这一段操作有没有新错误"，先 clear 再断言。
+- `assert` 失败会抛 `ASSERTION_FAILED`（CLI 下非零退出），所以它同时是给 agent 的判定和给 CI 的入口；Ipsenav 不提供测试框架，断言就是这一步。
+- `ipsenav_devtools` 的 `action`：`summary`（默认，计数 + 各几条）/ `console`（含未捕获异常）/ `logs`（浏览器级日志：CSP 违规、被拦请求、弃用警告——页面 console 里没有）/ `network`（失败与进行中请求）/ `clear`。
+- 检查"0 控制台错误 / 0 CSP 违规"：`ipsenav_devtools {action:"logs"}` 看明细，`assert {consoleErrors:0, cspViolations:0}` 做判定；`ipsenav_state` 里也有 `counts`。
+
+**移动端**：`{op:"viewport.set", device:"iphone-13"}`（另有 `iphone-se` / `pixel-5` / `ipad-mini`）给视口 + DPR + touch；需要连 UA 一起换时加 `userAgent:"…"`。布局宽度看页面自己的 viewport meta：没有 meta 时是 980，不是设备宽度。`{op:"viewport.set", reset:true}` 回到默认视口。
+
+`assert` / `devtools` 不替代 `observe` / `extract`：它们判断"有没有坏"，不负责读内容。
+
+## 12. 省 token / 省时间的习惯
 
 - 一次 `act` 批量做多步，`waitFor` 放在同一次调用；不要每步一次往返。
 - 先 `focus` 再 `compact`，最后才 `outline`/`semantic`；不要反复整页观察。
@@ -182,7 +209,7 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 - 失败先读 `hint` / `error.code`，不要原样重试整段（可能重复提交）。
 - 同一套步骤要做第二遍，就存成脚本（§10），别再手打一遍。
 
-## 12. 最小示例
+## 13. 最小示例
 
 ```js
 // 1) 读一个可能挡爬虫的页面，只要正文里的价格

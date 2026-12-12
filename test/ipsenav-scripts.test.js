@@ -135,6 +135,28 @@ test('序列化：写出去再读回来，语义不变', () => {
   assert.deepEqual(again.scripts[0].extract, script.extract)
 })
 
+test('校验：assert 与 devtools 是合法步骤，空 assert 被拦下', () => {
+  const withChecks = validateScript(
+    {
+      ...BASIC,
+      steps: [
+        { op: 'devtools', action: 'clear' },
+        { op: 'navigate', url: 'https://example.com/' },
+        { op: 'assert', text: '发布成功', timeout: 3000 },
+        { op: 'assert', consoleErrors: 0, cspViolations: 0 },
+      ],
+    },
+    'check',
+  )
+  assert.equal(withChecks.steps.length, 4)
+  assert.equal(withChecks.steps[2].op, 'assert')
+
+  assert.throws(
+    () => validateScript({ ...BASIC, steps: [{ op: 'assert' }] }, 'x'),
+    /没有判定条件/,
+  )
+})
+
 test('摘要：不含 steps 全文，只给列表需要的字段', () => {
   const script = validateScript(BASIC, 'search')
   const summary = summarizeScript(script)

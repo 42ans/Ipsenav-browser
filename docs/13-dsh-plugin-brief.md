@@ -58,7 +58,7 @@
 | 决定 | 默认 | 理由 |
 |---|---|---|
 | 插件形态 | **Host 插件 + 0.9.0 的 `plugins.row.config` 设置页**（无会话面板 / 登录按钮） | 最小可用；会话 UI 放第二版 |
-| 工具 | 12 个：`ipsenav_webfetch` / `ipsenav_search` / `ipsenav_script`（0.11.0 起补，网页获取与工作区脚本）+ 原有的 `ipsenav_observe` / `ipsenav_act` / `ipsenav_extract` / `ipsenav_state` / `ipsenav_session` / `ipsenav_login` / `ipsenav_screenshot` / `ipsenav_record` / `ipsenav_extension`（0.6.0 起补扩展，0.7.0 起补扩展 UI） | 覆盖"取页面 / 搜索 / 复用脚本 / 看 / 动 / 抽 / 状态 / 会话 / 登录 / 截图 / 录屏 / 扩展 / 扩展 UI"；`webfetch` / `search` 是给内置 `web_fetch` / `web_search` 被拦时准备的路由入口 |
+| 工具 | 13 个：`ipsenav_webfetch` / `ipsenav_search` / `ipsenav_script`（0.11.0 起补，网页获取与工作区脚本）/ `ipsenav_devtools`（0.12.0 起补，控制台 / CSP / 网络失败）+ 原有的 `ipsenav_observe` / `ipsenav_act` / `ipsenav_extract` / `ipsenav_state` / `ipsenav_session` / `ipsenav_login` / `ipsenav_screenshot` / `ipsenav_record` / `ipsenav_extension`（0.6.0 起补扩展，0.7.0 起补扩展 UI） | 覆盖"取页面 / 搜索 / 复用脚本 / 诊断 / 看 / 动 / 抽 / 状态 / 会话 / 登录 / 截图 / 录屏 / 扩展 / 扩展 UI"；`webfetch` / `search` 是给内置 `web_fetch` / `web_search` 被拦时准备的路由入口；`act` 里的 `assert` 让页面状态可判定 |
 | 工具前缀 | `ipsenav_` | 避免和其他插件的 `browser_*` 撞名 |
 | 会话 | 插件进程内**一个** session，首次调用惰性 `session.open`；`ipsenav_session` 可 open/close/status | 简单；多 agent 并发留到下一版 |
 | profile | 默认 `work`；环境变量 `IPSENAV_DSH_PROFILE` 可覆盖；`ipsenav_session({action:"open", profile})` 可换；0.9.0 起设置页可改 | 登录态要跨会话，一次性 profile 没意义 |
@@ -362,4 +362,15 @@ plugins/dsh-plugin-ipsenav-browser/
 | 显示名 | `locale/zh.json` 的 `meta.title = "Ipsenav 浏览器"`，`locale/en.json` 的 `meta.title = "Ipsenav Browser"`；包名、目录名与内部 `name = "ipsenav-browser"` 不再兼作显示名 |
 | 关键约束 | `package.json` 必须保留 `"./locale/*.json": "./locale/*.json"`，否则 DSH 不报错、静默回退为包名；`files` 也要包含 `locale/*.json` |
 | 同步点 | `client.js` 模块 id 与 `plugins.row.config` 键改为 `dsh-plugin-ipsenav-browser#ipsenav-browser`；`cordis.patch.yml` 的 row `name` 改为新包名；profile 由旧 `@local/ipsenav-browser` 链接改为新包链接 |
-| 测试 | `test/dsh-plugin.test.js` 新增包名、双语标题、locale 导出断言；全量 **191 项**（189 过 + 2 跳过） |
+| 测试 | `test/dsh-plugin.test.js` 新增包名、双语标题、locale 导出断言；全量 **191 项**（189 过 + 2 跳过）
+
+## 19. 实施记录（2026-12-12：断言 / 诊断 / 移动端 / 文案候选，核心 0.23.0 / 插件 0.12.0）
+
+| 项 | 结果 |
+|---|---|
+| 断言 | `act {op:"assert"}`：DOM 条件一次求值（text / absent / selector / count / url / urlRegex / title）+ `expression` + 计数上限；`timeout` 轮询；失败 `ASSERTION_FAILED`，`checks` 逐条带 expected / actual；CLI 下非零退出 |
+| 诊断 | 核心在 `#init` 开 `Log` 域与 `Network` 域，收浏览器级日志、失败/进行中请求；计数 `consoleErrors` / `pageErrors` / `cspViolations` / `networkFailures` 只增不减，`devtools clear` 归零；`ipsenav_devtools` 提供 summary / console / logs / network / clear |
+| 移动端 | `viewport.set` 收 `device`（4 个预设：视口 + DPR + touch）/ `mobile` / `touch` / `maxTouchPoints` / `userAgent`；`reset` 在无头下回基础视口而不是窗口原始尺寸 |
+| 文案定位 | `matches` 改为去重后的不同目标数；多目标回 `candidates`（`tag` / `role` / `text` / `path` / `box`，`path` 可直接当 `selector`）；`click` / `locate` 都带 |
+| 脚本 | `SCRIPT_OPS` 增加 `assert` / `devtools`；空 assert 保存时被拦下；`.ipsenav` 脚本因此能自带成功判据 |
+| 测试 | 新增 `test/diagnostics.test.js`（6 项）与脚本校验 1 项；`test/dsh-plugin.test.js` 工具数 12 → 13；全量 **211 项**（见 [mvp.md](mvp.md)） |

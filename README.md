@@ -121,12 +121,13 @@ test/        node --test 用例
 ## DeepSeek Harness 插件
 
 `plugins/dsh-plugin-ipsenav-browser/` 是同仓库的 DSH Host 插件，包名 `dsh-plugin-ipsenav-browser`，
-在 DSH 里显示为 **Ipsenav 浏览器 / Ipsenav Browser**。它把上面的能力封成 12 个工具
-（`webfetch` / `search` / `script` / `state` / `observe` / `screenshot` / `record` /
+在 DSH 里显示为 **Ipsenav 浏览器 / Ipsenav Browser**。它把上面的能力封成 13 个工具
+（`webfetch` / `search` / `script` / `state` / `devtools` / `observe` / `screenshot` / `record` /
 `act` / `extract` / `session` / `extension` / `login`，全名都带 `ipsenav_` 前缀）并带一份按需加载的使用手册；
 会话浏览器默认跑在隔离桌面，只有 `ipsenav_login` 会开可见窗口。
 `ipsenav_webfetch` / `ipsenav_search` 是给"内置 `web_fetch` / `web_search` 被拦或拿不到内容"
-准备的入口，`ipsenav_script` 跑工作区 `.ipsenav/` 里的可复用脚本。
+准备的入口，`ipsenav_script` 跑工作区 `.ipsenav/` 里的可复用脚本，`ipsenav_devtools` 把
+控制台、CSP 违规、被拦请求和失败网络暴露给模型（`act` 里的 `assert` 让页面状态可判定）。
 详见 [插件说明](plugins/dsh-plugin-ipsenav-browser/README.md)。
 
 ## 许可证

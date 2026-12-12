@@ -25,7 +25,14 @@ export const SCRIPT_OPS = new Set([
   'scrollTo', 'mouse.move', 'mouse.down', 'mouse.up', 'mouse.wheel', 'locate', 'moveTo',
   'clickAndWait', 'runUntil', 'waitForStable', 'download', 'script.add', 'script.remove',
   'script.list', 'tab.list', 'tab.open', 'tab.switch', 'tab.close', 'frame.list', 'frame.select',
+  'assert', 'devtools',
 ])
+
+/** assert 至少要有一个判定条件，否则保存时就应该拒绝。 */
+export const ASSERT_CONDITIONS = [
+  'text', 'absent', 'selector', 'count', 'url', 'urlRegex', 'title', 'expression',
+  'consoleErrors', 'pageErrors', 'cspViolations', 'networkFailures',
+]
 
 /** extract 支持的抽取形状。 */
 export const EXTRACT_MODES = new Set(['fields', 'table', 'links', 'text'])
@@ -158,6 +165,12 @@ export function validateScript(definition, rawName, { file = '' } = {}) {
     if (typeof step.op !== 'string' || !SCRIPT_OPS.has(step.op)) {
       throw new ScriptError(
         `steps[${index}].op 不认识：${String(step.op)}（可用：${[...SCRIPT_OPS].slice(0, 12).join(' / ')} …）`,
+        'SCRIPT_INVALID',
+      )
+    }
+    if (step.op === 'assert' && !ASSERT_CONDITIONS.some((key) => step[key] !== undefined)) {
+      throw new ScriptError(
+        `steps[${index}] 是 assert，但没有判定条件（可用：${ASSERT_CONDITIONS.join(' / ')}）`,
         'SCRIPT_INVALID',
       )
     }

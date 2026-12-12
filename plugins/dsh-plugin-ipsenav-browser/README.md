@@ -29,11 +29,12 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
 | `ipsenav_webfetch` | 一次调用打开网页，只回 `focus` 命中的节点（网页抓取工具的浏览器版；`focus` 必填） |
 | `ipsenav_search` | 真实浏览器搜索：bing / 中国搜索 / duckduckgo / yandex / google；`auto` 按可达性回退并记住能用的引擎 |
 | `ipsenav_script` | 工作区 `.ipsenav/` 里的可复用脚本：`list` / `run` / `save` / `show` / `remove` |
-| `ipsenav_state` | 当前 URL、标签、加载状态、对话框、下载、录屏状态 |
+| `ipsenav_state` | 当前 URL、标签、加载状态、对话框、下载、录屏状态；带 `counts`（控制台错误 / 页面异常 / CSP 违规 / 网络失败） |
+| `ipsenav_devtools` | 开发者工具面：`console`（含未捕获异常）/ `logs`（浏览器级日志：CSP 违规、被拦请求、弃用警告）/ `network`（失败与进行中请求）/ `clear`（清零计数） |
 | `ipsenav_observe` | 语义快照：`outline`（默认）/ `compact` / `focus` / `cursor` / `semantic` / `brief` / `ocr` / `thumb` / `region`；找具体内容优先 `focus`（正则/角色/组合，只回命中），操作控件优先 `compact`；`maxChars` 可再压字符预算 |
 | `ipsenav_screenshot` | 截图落盘：视口 / 整页（`fullPage`）/ 单个元素（`selector`）/ 精确裁剪（`clip`）；回路径、格式、像素尺寸 |
 | `ipsenav_record` | 录屏成 `.webm`：`start` → 做页面动作 → `stop` 落盘；回路径、时长、尺寸、帧数 |
-| `ipsenav_act` | 一次调用执行一串动作原语（navigate / click / fill / key.text / waitFor / eval …），含 `tab.list/open/switch/close` 多标签步骤；DOM 看不到的控件（跨域 iframe / Canvas）用 `{op:"click",point:[x,y]}` |
+| `ipsenav_act` | 一次调用执行一串动作原语（navigate / click / fill / key.text / waitFor / eval / viewport.set / assert / devtools …），含 `tab.list/open/switch/close` 多标签步骤；DOM 看不到的控件（跨域 iframe / Canvas）用 `{op:"click",point:[x,y]}` |
 | `ipsenav_extract` | 确定性抽取：表单字段、表格、链接、正文（不调用模型） |
 | `ipsenav_session` | 查看 / 打开 / 关闭浏览器会话（可换 profile） |
 | `ipsenav_extension` | 给会话浏览器装 / 列 / 卸 / 打开扩展：解压目录、`.zip`、`.crx`、32 位 Web Store ID；`pages` 报 popup/options；`popup` 打开真正的工具栏弹窗；第一次装会重开一次会话 |
@@ -55,7 +56,17 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
 - 格式：`{description, params, steps, extract?}`。`steps` 就是 `ipsenav_act` 的动作原语，字符串里 `{{q}}` 换参数、`{{q:enc}}` 做 URL 编码；`extract` 在步骤全部成功后自动执行一次 `ipsenav_extract`。
 - 一个文件放一个脚本，或 `{"scripts": {"名字": {…}}}`，或顶层直接写"名字→脚本"的映射。
 - `ipsenav_script {action:"save"}` 会先校验 op 名、参数引用、名字和体积；坏脚本不会写盘，也不影响同目录里的好脚本。
+- 步骤里可以写 `{"op":"assert", …}` 与 `{"op":"devtools","action":"clear"}`：脚本自带成功判据，失败时 `run` 直接报 `ASSERTION_FAILED`。
 - 脚本权限与 `ipsenav_act` 相同（能 eval 读数据、上传、开标签）；只运行自己或用户写的内容，从仓库里捡到的先 `show` 看一眼。
+
+## 判定、诊断与移动端
+
+- `ipsenav_act {op:"assert"}`：把"页面应该是什么样"写成一步。条件有 `text` / `absent` / `selector` / `count:{selector,eq|min|max}` / `url` / `urlRegex` / `title` / `expression`，以及计数上限 `consoleErrors` / `pageErrors` / `cspViolations` / `networkFailures`；`timeout` 给了就轮询到成立。不成立抛 `ASSERTION_FAILED`，带每条的 expected / actual。
+- CLI 下 `assert` 失败会让 `act` 非零退出，所以同一条动作序列既能给模型用，也能当流水线的判定入口；Ipsenav 不提供测试框架。
+- `ipsenav_devtools`：`console` 是页面 JS 的 console 与未捕获异常；`logs` 是**浏览器级**日志（CSP 违规、被拦请求、弃用警告）——这两类只出现在 CDP 的 `Log` 域里，页面的 `console.*` 和 `eval` 都读不到；`network` 是被拦 / 失败的请求。`clear` 把缓冲和计数一起归零。
+- 断言"这一段操作 0 控制台错误、0 CSP 违规"：先 `{op:"devtools",action:"clear"}`，再跑操作，最后 `{op:"assert", consoleErrors:0, cspViolations:0}`。
+- 移动端：`{op:"viewport.set", device:"iphone-13"}`（还有 `iphone-se` / `pixel-5` / `ipad-mini`）给视口 + DPR + touch；需要连 UA 一起换时加 `userAgent`。布局宽度看页面自己的 viewport meta，没有 meta 时是 980 而不是设备宽度。
+- 文案定位的 `matches` 是**不同目标数**；多目标时结果带 `candidates`（`tag` / `role` / `text` / `path` / `box`），`path` 可以直接当 `selector` 用。
 
 ## 使用手册（skill）
 

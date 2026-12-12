@@ -4,9 +4,9 @@
  * Copyright (C) 2026 42ANS WORKSHOP
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * 十二个面向模型的工具，全部通过 `node src/cli.js serve` 的 stdio NDJSON JSON-RPC 驱动：
+ * 十三个面向模型的工具，全部通过 `node src/cli.js serve` 的 stdio NDJSON JSON-RPC 驱动：
  *   ipsenav_webfetch / ipsenav_search / ipsenav_script                ← 网页获取与复用脚本
- *   ipsenav_state / ipsenav_observe / ipsenav_screenshot / ipsenav_record
+ *   ipsenav_state / ipsenav_devtools / ipsenav_observe / ipsenav_screenshot / ipsenav_record
  *   ipsenav_act / ipsenav_extract / ipsenav_session / ipsenav_extension / ipsenav_login
  * 另有一个随包 skill（`ipsenav-browser`）：工具描述只留路由信息，使用手册按需加载。
  *
@@ -136,16 +136,17 @@ const SKILL_DIR = fileURLToPath(new URL('./skills/ipsenav-browser/', import.meta
 const SKILL_DESCRIPTION =
   '网页可能有人机检测、内容要 JS 渲染、需要登录或点击，或者内置 web_fetch / web_search 给了 403、空壳、验证码时，'
   + '先加载它再用 Ipsenav 的浏览器：ipsenav_webfetch 按 focus 取页面、ipsenav_search 多引擎搜索、'
-  + 'ipsenav_script 跑 / 存工作区脚本；另有 focus 只回命中、compact+ref 点击、错误恢复与脚本格式。'
+  + 'ipsenav_script 跑 / 存工作区脚本、ipsenav_devtools 看控制台 / CSP / 网络失败；'
+  + '另有 focus 只回命中、compact+ref 点击、assert 断言、移动端视口、错误恢复与脚本格式。'
 
 const MAX_TEXT = 60000
 const CALL_TIMEOUT_MS = 60000
 
 /** 脚本名与工具名冲突会让模型分不清"工具还是脚本"，直接禁止。 */
 const RESERVED_SCRIPT_NAMES = new Set([
-  'ipsenav_webfetch', 'ipsenav_search', 'ipsenav_script', 'ipsenav_state', 'ipsenav_observe',
-  'ipsenav_screenshot', 'ipsenav_record', 'ipsenav_act', 'ipsenav_extract', 'ipsenav_session',
-  'ipsenav_extension', 'ipsenav_login', 'list', 'run', 'save', 'show', 'remove',
+  'ipsenav_webfetch', 'ipsenav_search', 'ipsenav_script', 'ipsenav_state', 'ipsenav_devtools',
+  'ipsenav_observe', 'ipsenav_screenshot', 'ipsenav_record', 'ipsenav_act', 'ipsenav_extract',
+  'ipsenav_session', 'ipsenav_extension', 'ipsenav_login', 'list', 'run', 'save', 'show', 'remove',
 ])
 
 /** 不当作脚本的运行时文件：核心会往 `.ipsenav/` 里写这些。 */
@@ -616,6 +617,15 @@ function createRuntime(options) {
 
   async function state() {
     return requestRead('state')
+  }
+
+  /** 开发者工具面：控制台 / 浏览器日志 / 网络失败 / 清零计数。 */
+  async function devtools(args = {}) {
+    const params = { action: args.action ?? 'summary' }
+    for (const key of ['source', 'level', 'limit']) {
+      if (args[key] !== undefined && args[key] !== null) params[key] = args[key]
+    }
+    return requestRead('devtools', params)
   }
 
   async function observe(args = {}) {
@@ -1283,6 +1293,34 @@ function createRuntime(options) {
       }),
 
       tool({
+        name: 'ipsenav_devtools',
+        description:
+          'The DevTools side of the page for a model: console entries, uncaught page errors, browser-level log entries '
+          + '(CSP violations, blocked requests, deprecations — these never appear in page console.*), and failed / pending requests. '
+          + '`counts` is monotonic until `clear`, which is how you assert "0 console errors / 0 CSP violations since this point". '
+          + 'Use it when a click seemed to do nothing, before writing assertions, or to check the page is not broken under the hood. '
+          + 'Reading content is ipsenav_extract / ipsenav_observe; this is diagnostics only.',
+        parameters: {
+          type: 'object',
+          properties: {
+            action: {
+              type: 'string',
+              enum: ['summary', 'console', 'logs', 'network', 'clear'],
+              description: 'summary (default: counts + a few of each) / console / logs / network / clear (reset counts and buffers).',
+            },
+            source: {
+              type: 'string',
+              description: 'logs: filter by CDP LogEntry source, e.g. security / network / javascript / deprecation.',
+            },
+            level: { type: 'string', description: 'logs: filter by level (verbose / info / warning / error).' },
+            limit: { type: 'integer', description: 'Max entries per list (1-200, default 20).' },
+          },
+        },
+        execute: devtools,
+        timeoutMs: CALL_TIMEOUT_MS,
+      }),
+
+      tool({
         name: 'ipsenav_observe',
         description:
           'Observe the current page; returns node refs for ipsenav_act. '
@@ -1394,13 +1432,18 @@ function createRuntime(options) {
         name: 'ipsenav_act',
         description:
           'Run action steps in one call. Target a control by `ref` from the latest observe: {op:"click",ref:"e12"}. '
-          + '`selector` is second choice; `text` / `role+name` are heuristic fallbacks (may hit a wrapper or many nodes). '
+          + '`selector` is second choice; `text` / `role+name` are heuristic fallbacks — when several targets match, '
+          + 'the result lists `candidates` (text / path / box) and you can click one by its `path` selector. '
           + 'Last resort: {op:"click",point:[x,y]} in top-level viewport CSS pixels, for controls the DOM cannot see '
           + '(closed shadow DOM / canvas / cross-origin iframe); use ipsenav_screenshot to measure, not x/y fields. '
           + 'Each step is flat: {op:"navigate",url}, {op:"click",...}, {op:"fill",ref|selector,text}, {op:"key.text",text}, '
           + '{op:"waitFor",selector|text|url|expression|networkIdle}, {op:"upload",ref|selector,files}, '
           + '{op:"eval",expression,world,awaitPromise}, {op:"tab.list|open|switch|close"}, {op:"frame.list|select"}, '
-          + '{op:"delay",ms}, {op:"dialog",accept}. '
+          + '{op:"delay",ms}, {op:"dialog",accept}, {op:"viewport.set",device|width|height|dpr|mobile|touch|userAgent}, '
+          + '{op:"assert",text|absent|selector|count|url|title|consoleErrors|cspViolations|...,timeout}, '
+          + '{op:"devtools",action:"clear"|"summary"}. '
+          + 'assert fails the step (ASSERTION_FAILED, with expected/actual) — use it to make "this page is right" checkable, '
+          + 'and devtools clear before the part you want to call clean. '
           + 'fill / upload send real input events; do not set values through eval. eval is for read-only data no tool exposes '
           + '(localStorage, page globals). Batch independent steps (one round trip); a failing step stops the rest; '
           + 'executed steps are never undone. If a click result carries hint / covered / matches, observe({level:"compact"}) '
@@ -1641,7 +1684,8 @@ function registerSkill(ctx) {
         name: SKILL_NAME,
         description: SKILL_DESCRIPTION,
         whenToUse: '网页可能有人机检测、需要登录/点击，或内置 web_fetch / web_search 拿不到内容时；'
-          + '以及第一次调用 ipsenav_* 工具前，或不确定观察/定位该用哪种方式时加载。',
+          + '以及要把页面状态写成断言、要看控制台 / CSP / 网络失败、要跑移动端视口时；'
+          + '或第一次调用 ipsenav_* 工具前，或不确定观察/定位该用哪种方式时加载。',
         content,
         path: file,
         source: 'runtime',

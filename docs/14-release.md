@@ -4,7 +4,7 @@
 > 结论：必须有 GitHub + npm（两个包，顺序固定）；插件市场（awesome-dsh-plugin 列表）建议投；
 > DSH 插件索引已就位（仓库 `market/`）；Chrome 应用商店不做。
 >
-> 版本基线：核心 `ipsenav-browser-core@0.22.1`、插件 `dsh-plugin-ipsenav-browser@0.11.0`。
+> 版本基线：核心 `ipsenav-browser-core@0.23.0`、插件 `dsh-plugin-ipsenav-browser@0.12.0`。
 > 账号 `42ans`（GitHub 与 npm 同名，显示名 `42ANS WORKSHOP`），仓库 `42ans/Ipsenav-browser`。
 > 仓库是 **monorepo**：根目录是核心包，`plugins/dsh-plugin-ipsenav-browser/` 是 DSH 插件。分成两个仓库的
 > 代价与「为什么不分」见 [本文第九节](#九为什么不拆成两个仓库)。
@@ -24,7 +24,7 @@
 
 ## 二、顺序：core 先，插件后
 
-插件的 `dependencies` 里写着 `"ipsenav-browser-core": "^0.22.1"`。npm 上没有 core 时，
+插件的 `dependencies` 里写着 `"ipsenav-browser-core": "^0.23.0"`。npm 上没有 core 时，
 `npm i dsh-plugin-ipsenav-browser` 会直接解析失败，DSH 那边表现为「装不上」而不是「装上了跑不起来」——
 这是刻意的：把失败放在安装期，而不是运行期。
 
@@ -156,8 +156,8 @@ cd -
 ### 3. 验一下
 
 ```bash
-npm view ipsenav-browser-core version            # 0.22.1
-npm view dsh-plugin-ipsenav-browser version      # 0.11.0
+npm view ipsenav-browser-core version            # 0.23.0
+npm view dsh-plugin-ipsenav-browser version      # 0.12.0
 npx --yes --package ipsenav-browser-core ipsenav doctor
 ```
 
@@ -165,7 +165,7 @@ npx --yes --package ipsenav-browser-core ipsenav doctor
 只登记了版本而 tarball 还在 404，或者先挂一个 `0.0.0-stage` 占位。判断标准看产物不看提示：
 
 ```bash
-npm view dsh-plugin-ipsenav-browser dist-tags.latest   # 必须等于 0.11.0
+npm view dsh-plugin-ipsenav-browser dist-tags.latest   # 必须等于 0.12.0
 npm view dsh-plugin-ipsenav-browser dist.tarball       # 拿这个 URL 下载一次，能下就行
 ```
 
