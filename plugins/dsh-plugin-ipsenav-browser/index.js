@@ -4,7 +4,8 @@
  * Copyright (C) 2026 42ANS WORKSHOP
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * 九个面向模型的工具，全部通过 `node src/cli.js serve` 的 stdio NDJSON JSON-RPC 驱动：
+ * 十二个面向模型的工具，全部通过 `node src/cli.js serve` 的 stdio NDJSON JSON-RPC 驱动：
+ *   ipsenav_webfetch / ipsenav_search / ipsenav_script                ← 网页获取与复用脚本
  *   ipsenav_state / ipsenav_observe / ipsenav_screenshot / ipsenav_record
  *   ipsenav_act / ipsenav_extract / ipsenav_session / ipsenav_extension / ipsenav_login
  * 另有一个随包 skill（`ipsenav-browser`）：工具描述只留路由信息，使用手册按需加载。
@@ -22,13 +23,25 @@
  */
 
 import { spawn } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import z from '@deepseek-ai/schemastery'
+import {
+  SCRIPT_DIR_NAMES,
+  SCRIPT_EXTENSIONS,
+  ScriptError,
+  normalizeScriptName,
+  parseScriptDocument,
+  renderScript,
+  resolveParams,
+  serializeScript,
+  summarizeScript,
+  validateScript,
+} from './scripts.js'
 
 export const name = 'ipsenav-browser'
 export const inject = ['tools']
@@ -121,11 +134,228 @@ function resolveOpenOnStart(config) {
 const SKILL_NAME = 'ipsenav-browser'
 const SKILL_DIR = fileURLToPath(new URL('./skills/ipsenav-browser/', import.meta.url))
 const SKILL_DESCRIPTION =
-  '用 Ipsenav 操作真实浏览器前先加载：观察/点击/填表/读数据/截图录屏/扩展/登录态。'
-  + '给出省 token 的默认流程（focus 正则只回命中、compact+ref 点击）和常见坑（文本点不中、隐藏 input、跨域 iframe/Canvas 用 point、eval 不能代替动作）。'
+  '网页可能有人机检测、内容要 JS 渲染、需要登录或点击，或者内置 web_fetch / web_search 给了 403、空壳、验证码时，'
+  + '先加载它再用 Ipsenav 的浏览器：ipsenav_webfetch 按 focus 取页面、ipsenav_search 多引擎搜索、'
+  + 'ipsenav_script 跑 / 存工作区脚本；另有 focus 只回命中、compact+ref 点击、错误恢复与脚本格式。'
 
 const MAX_TEXT = 60000
 const CALL_TIMEOUT_MS = 60000
+
+/** 脚本名与工具名冲突会让模型分不清"工具还是脚本"，直接禁止。 */
+const RESERVED_SCRIPT_NAMES = new Set([
+  'ipsenav_webfetch', 'ipsenav_search', 'ipsenav_script', 'ipsenav_state', 'ipsenav_observe',
+  'ipsenav_screenshot', 'ipsenav_record', 'ipsenav_act', 'ipsenav_extract', 'ipsenav_session',
+  'ipsenav_extension', 'ipsenav_login', 'list', 'run', 'save', 'show', 'remove',
+])
+
+/** 不当作脚本的运行时文件：核心会往 `.ipsenav/` 里写这些。 */
+const RESERVED_SCRIPT_FILES = new Set(['vault.json', 'ipsenav-login.json', 'state.json', 'lock.json', 'history.json'])
+
+/** 递归找脚本时跳过的目录：核心运行态（profiles / extensions / tmp / downloads）。 */
+const SCRIPT_SKIP_DIRS = new Set(['profiles', 'extensions', 'tmp', 'downloads', 'node_modules', '.git'])
+
+const SCRIPT_SCAN_DEPTH = 2
+
+/**
+ * 搜索引擎。`ready` 是结果容器的选择器（等它出现，比 networkIdle 靠谱：
+ * bing / chinaso 都有常驻轮询，永远不空闲）；`expression` 在页面隔离世界里
+ * 读 DOM，返回 `[{title,url,snippet}]` 的 JSON。
+ */
+function bingExpression(limit) {
+  return `(() => { const out = []; for (const li of document.querySelectorAll('#b_results > li.b_algo')) { `
+    + `const a = li.querySelector('h2 a'); if (!a) continue; `
+    + `const p = li.querySelector('.b_caption p, [class*="lineclamp"]'); `
+    + `out.push({ title: (a.innerText || '').trim().slice(0, 200), url: a.href, snippet: ((p && p.innerText) || '').trim().slice(0, 300) }); `
+    + `if (out.length >= ${limit}) break; } return JSON.stringify(out); })()`
+}
+
+function chinasoExpression(limit) {
+  return `(() => { const out = []; for (const li of document.querySelectorAll('.search-list .list')) { `
+    + `const a = li.querySelector('a.common-title'); if (!a) continue; const c = li.querySelector('.container'); `
+    + `out.push({ title: (a.innerText || '').trim().slice(0, 200), url: a.href, `
+    + `snippet: ((c && c.innerText) || '').replace(/\\s+/g, ' ').trim().slice(0, 300) }); `
+    + `if (out.length >= ${limit}) break; } return JSON.stringify(out); })()`
+}
+
+function duckduckgoExpression(limit) {
+  return `(() => { const out = []; for (const r of document.querySelectorAll('.result')) { `
+    + `const a = r.querySelector('a.result__a'); if (!a) continue; const s = r.querySelector('.result__snippet'); `
+    + `out.push({ title: (a.innerText || '').trim().slice(0, 200), url: a.href, snippet: ((s && s.innerText) || '').trim().slice(0, 300) }); `
+    + `if (out.length >= ${limit}) break; } return JSON.stringify(out); })()`
+}
+
+function yandexExpression(limit) {
+  return `(() => { const out = []; for (const r of document.querySelectorAll('li.serp-item, .serp-item')) { `
+    + `const a = r.querySelector('.OrganicTitle a, a.OrganicTitle-Link, a.Link_theme_normal'); if (!a) continue; `
+    + `const s = r.querySelector('.OrganicTextContentSpan, .TextContainer'); `
+    + `out.push({ title: (a.innerText || '').trim().slice(0, 200), url: a.href, snippet: ((s && s.innerText) || '').trim().slice(0, 300) }); `
+    + `if (out.length >= ${limit}) break; } return JSON.stringify(out); })()`
+}
+
+function googleExpression(limit) {
+  return `(() => { const out = []; const seen = new Set(); for (const h of document.querySelectorAll('#rso h3, #search h3')) { `
+    + `const a = h.closest('a'); if (!a || !a.href || seen.has(a.href)) continue; seen.add(a.href); `
+    + `const box = h.closest('div.g, div.MjjYud, div[data-sokoban-container]') || a.parentElement; `
+    + `const s = box && box.querySelector('.VwiC3b, .IsZvec, [data-sncf]'); `
+    + `out.push({ title: (h.innerText || '').trim().slice(0, 200), url: a.href, snippet: ((s && s.innerText) || '').trim().slice(0, 300) }); `
+    + `if (out.length >= ${limit}) break; } return JSON.stringify(out); })()`
+}
+
+const SEARCH_ENGINES = {
+  bing: {
+    label: 'Bing',
+    url: (query, limit) => `https://www.bing.com/search?q=${query}&count=${Math.min(50, limit + 5)}`,
+    ready: '#b_results > li.b_algo',
+    expression: bingExpression,
+  },
+  chinaso: {
+    label: '中国搜索',
+    url: (query) => `https://www.chinaso.com/newssearch/all/allResults?q=${query}`,
+    ready: '.search-list .list, .no-result',
+    expression: chinasoExpression,
+  },
+  duckduckgo: {
+    label: 'DuckDuckGo',
+    url: (query) => `https://html.duckduckgo.com/html/?q=${query}`,
+    ready: '.result, .no-results',
+    expression: duckduckgoExpression,
+  },
+  yandex: {
+    label: 'Yandex',
+    url: (query) => `https://yandex.com/search/?text=${query}`,
+    ready: 'li.serp-item, .serp-item, .CheckboxCaptcha',
+    expression: yandexExpression,
+  },
+  google: {
+    label: 'Google',
+    url: (query, limit) => `https://www.google.com/search?q=${query}&num=${Math.min(30, limit + 2)}`,
+    ready: '#rso, #search',
+    expression: googleExpression,
+  },
+}
+
+/**
+ * `engine:"auto"` 的尝试顺序：按"从中国大陆网络出发的可达性"排。
+ * 实测：bing 通（会跳 cn.bing.com）、chinaso 通；duckduckgo 连接被重置、
+ * yandex 返回验证码、google 直接连不上（CDP 30s 超时），所以放后面。
+ */
+const AUTO_ENGINES = ['bing', 'chinaso', 'yandex', 'duckduckgo', 'google']
+
+/** 一个引擎刚失败过就先跳过它，别让每次搜索都重吃一遍超时。 */
+const ENGINE_COOLDOWN_MS = 10 * 60 * 1000
+
+function clampInt(value, min, max, fallback) {
+  const number = Number(value)
+  if (!Number.isFinite(number)) return fallback
+  return Math.min(max, Math.max(min, Math.trunc(number)))
+}
+
+/* ------------------------------------------------------------------ *
+ * 工作区脚本：定位、扫描、写入
+ * ------------------------------------------------------------------ */
+
+/** 工作区 = 当前 DSH 会话的 cwd；拿不到时退回宿主进程目录。 */
+function workspaceOf(exec) {
+  const cwd = exec?.agent?.session?.header?.cwd
+  if (typeof cwd === 'string' && cwd.trim()) return path.resolve(cwd)
+  const fallback = process.cwd()
+  return fallback && path.isAbsolute(fallback) ? fallback : null
+}
+
+function scriptDirIn(root) {
+  for (const name of SCRIPT_DIR_NAMES) {
+    const candidate = path.join(root, name)
+    if (existsSync(candidate)) return candidate
+  }
+  return path.join(root, SCRIPT_DIR_NAMES[0])
+}
+
+/** 递归收集脚本文件；只往 `scripts/` 这种普通子目录里下一层，不进运行态目录。 */
+function collectScriptFiles(dir, depth, out) {
+  let entries
+  try {
+    entries = readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return
+  }
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      if (depth <= 0 || SCRIPT_SKIP_DIRS.has(entry.name) || entry.name.startsWith('.')) continue
+      collectScriptFiles(full, depth - 1, out)
+      continue
+    }
+    if (!entry.isFile()) continue
+    if (RESERVED_SCRIPT_FILES.has(entry.name.toLowerCase())) continue
+    if (!SCRIPT_EXTENSIONS.some((ext) => entry.name.toLowerCase().endsWith(ext))) continue
+    out.push(full)
+  }
+}
+
+/**
+ * 读一个工作区里所有脚本。返回 `{dir, scripts, errors}`：
+ * 坏文件不影响好文件，错误单独报给模型（带上文件名和原因）。
+ */
+function loadWorkspaceScripts(root) {
+  const dir = scriptDirIn(root)
+  const scripts = []
+  const errors = []
+  const seen = new Map()
+  if (!existsSync(dir)) return { dir, scripts, errors }
+
+  const files = []
+  collectScriptFiles(dir, SCRIPT_SCAN_DEPTH, files)
+  for (const file of files) {
+    const relative = path.relative(root, file).split(path.sep).join('/')
+    let text
+    try {
+      if (statSync(file).size > 128 * 1024) {
+        errors.push({ file: relative, code: 'SCRIPT_TOO_LARGE', message: '超过 128 KB' })
+        continue
+      }
+      text = readFileSync(file, 'utf8')
+    } catch (error) {
+      errors.push({ file: relative, code: 'SCRIPT_UNREADABLE', message: String(error?.message ?? error) })
+      continue
+    }
+    const parsed = parseScriptDocument(text, { file: relative, fallbackName: path.basename(file).replace(/\.(ipsenav|json)$/i, '') })
+    for (const script of parsed.scripts) {
+      if (RESERVED_SCRIPT_NAMES.has(script.name)) {
+        errors.push({ file: relative, code: 'SCRIPT_NAME_RESERVED', message: `${script.name} 与工具名冲突，换一个` })
+        continue
+      }
+      if (seen.has(script.name)) {
+        errors.push({ file: relative, code: 'SCRIPT_DUPLICATE', message: `${script.name} 已在 ${seen.get(script.name)} 里定义` })
+        continue
+      }
+      seen.set(script.name, relative)
+      scripts.push({ ...script, file: relative })
+    }
+    errors.push(...parsed.errors)
+  }
+  return { dir, scripts, errors }
+}
+
+function findScriptFile(root, name) {
+  const dir = scriptDirIn(root)
+  if (!existsSync(dir)) return null
+  const files = []
+  collectScriptFiles(dir, SCRIPT_SCAN_DEPTH, files)
+  for (const file of files) {
+    try {
+      const text = readFileSync(file, 'utf8')
+      const parsed = parseScriptDocument(text, { file, fallbackName: path.basename(file).replace(/\.(ipsenav|json)$/i, '') })
+      if (parsed.scripts.some((script) => script.name === name)) return { file, dir }
+    } catch {
+      // 坏文件跳过：删除时也不能因为别的文件坏了就失败
+    }
+  }
+  return null
+}
+
+function safeRelative(root, target) {
+  return path.relative(root, target).split(path.sep).join('/')
+}
 
 function mediaPath(dir, kind, extension) {
   // 到毫秒，避免同一秒里连续两次截图/录屏互相覆盖。
@@ -674,8 +904,373 @@ function createRuntime(options) {
     throw Object.assign(new Error(`未知 action: ${action}（begin / commit / cancel）`), { code: 'INVALID_ARGUMENT' })
   }
 
+  /* ------------------------------------------------------------------ *
+   * ipsenav_webfetch：一次调用打开网页 + 按 focus 只回命中
+   * ------------------------------------------------------------------ */
+
+  async function webfetch(args = {}) {
+    const url = typeof args.url === 'string' ? args.url.trim() : ''
+    if (!/^https?:\/\//i.test(url)) {
+      throw invalid('webfetch 需要 http(s) URL')
+    }
+    const focus = args.focus
+    if (focus === undefined || focus === null || (typeof focus === 'string' && !focus.trim())) {
+      throw invalid('webfetch 需要 focus：说清要从页面里取什么（正则源码，或 {role|text|all|any|not} 对象）')
+    }
+    const timeout = clampInt(args.timeout ?? 20000, 3000, 60000, 20000)
+    const opened = await request('act', { steps: [{ op: 'navigate', url, timeout }] })
+    if (!opened.ok) {
+      const message = opened.steps?.find((step) => step.ok === false)?.error?.message ?? `打开 ${url} 失败`
+      throw new Error(message)
+    }
+    const params = { focus }
+    for (const key of ['level', 'limit', 'depth', 'maxChars']) {
+      if (args[key] !== undefined && args[key] !== null) params[key] = args[key]
+    }
+    const observed = await requestRead('observe', params)
+    const page = observed.page ?? {}
+    return {
+      url: page.url ?? url,
+      title: page.title ?? null,
+      focus,
+      total: page.total ?? 0,
+      shown: page.shown ?? 0,
+      nodes: page.nodes ?? [],
+      ...(observed.next ? { next: observed.next } : {}),
+      ...(observed.truncated ? { truncated: observed.truncated } : {}),
+      ...(page.omitted ? { omitted: page.omitted } : {}),
+      snapshotId: observed.snapshotId ?? null,
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * ipsenav_search：多引擎搜索 + 可达性回退
+   * ------------------------------------------------------------------ */
+
+  /** 引擎健康度：最近失败过的先跳过；记住上次成功的引擎，下次直接用它。 */
+  const engineHealth = new Map()
+  let preferredEngine = null
+
+  function engineCooling(id, now = Date.now()) {
+    const failedAt = engineHealth.get(id)
+    return typeof failedAt === 'number' && now - failedAt < ENGINE_COOLDOWN_MS
+  }
+
+  function autoEngineOrder() {
+    const now = Date.now()
+    const healthy = AUTO_ENGINES.filter((id) => !engineCooling(id, now))
+    const pool = healthy.length > 0 ? healthy : AUTO_ENGINES
+    if (preferredEngine && pool.includes(preferredEngine) && preferredEngine !== 'google') {
+      return [preferredEngine, ...pool.filter((id) => id !== preferredEngine)]
+    }
+    return pool
+  }
+
+  async function runSearch(id, query, limit) {
+    const engine = SEARCH_ENGINES[id]
+    const url = engine.url(encodeURIComponent(query), limit)
+    // google 在这台机器上连不上时 CDP 要耗 30s：给它一个更短的导航预算。
+    const navTimeout = id === 'google' ? 6000 : 12000
+    let navigated
+    try {
+      navigated = await request('act', { steps: [{ op: 'navigate', url, timeout: navTimeout }] })
+    } catch (error) {
+      throw Object.assign(new Error(`打不开：${error?.message ?? error}`), { code: 'SEARCH_BLOCKED' })
+    }
+    if (!navigated.ok) {
+      const message = navigated.steps?.find((step) => step.ok === false)?.error?.message ?? '导航失败'
+      throw Object.assign(new Error(`打不开：${message}`), { code: 'SEARCH_BLOCKED' })
+    }
+    // 结果容器出现就继续；等不到也读一次（有的引擎首屏就渲染完了）。
+    await request('act', {
+      steps: [{ op: 'waitFor', selector: engine.ready, timeout: 6000 }],
+      stopOnError: false,
+    }).catch(() => {})
+    let evaluated
+    try {
+      evaluated = await request('act', {
+        steps: [{ op: 'eval', expression: engine.expression(limit), world: 'isolated' }],
+      })
+    } catch (error) {
+      throw Object.assign(new Error(`读不到结果：${error?.message ?? error}`), { code: 'SEARCH_EMPTY' })
+    }
+    const raw = evaluated.steps?.find((step) => step.op === 'eval')?.value
+    let results = []
+    try {
+      results = JSON.parse(raw)
+    } catch {
+      results = []
+    }
+    if (!Array.isArray(results)) results = []
+    const seen = new Set()
+    results = results
+      .filter((item) => item && typeof item.url === 'string' && item.url && /^https?:/i.test(item.url))
+      .filter((item) => {
+        if (seen.has(item.url)) return false
+        seen.add(item.url)
+        return true
+      })
+      .slice(0, limit)
+      .map((item) => ({
+        title: String(item.title ?? '').trim(),
+        url: item.url,
+        snippet: String(item.snippet ?? '').trim(),
+      }))
+    if (results.length === 0) {
+      throw Object.assign(new Error('没有解析到结果'), { code: 'SEARCH_EMPTY' })
+    }
+    return { url: evaluated.steps?.[0]?.checkpoint?.url ?? url, results }
+  }
+
+  async function search(args = {}) {
+    const query = typeof args.query === 'string' ? args.query.trim() : ''
+    if (!query) throw invalid('search 需要 query')
+    const limit = clampInt(args.limit ?? 10, 1, 20, 10)
+    const requested = typeof args.engine === 'string' && args.engine.trim()
+      ? args.engine.trim().toLowerCase()
+      : 'auto'
+    if (requested !== 'auto' && !SEARCH_ENGINES[requested]) {
+      throw invalid(`engine 只能是 auto / ${Object.keys(SEARCH_ENGINES).join(' / ')}`)
+    }
+    const order = requested === 'auto' ? autoEngineOrder() : [requested]
+    const attempts = []
+    for (const id of order) {
+      const startedAt = Date.now()
+      try {
+        const hit = await runSearch(id, query, limit)
+        engineHealth.delete(id)
+        preferredEngine = id
+        attempts.push({ engine: id, ok: true, results: hit.results.length, ms: Date.now() - startedAt })
+        return { query, engine: id, url: hit.url, results: hit.results, attempts }
+      } catch (error) {
+        const message = error?.message ?? String(error)
+        attempts.push({ engine: id, ok: false, error: message, ms: Date.now() - startedAt })
+        if (error?.code === 'SEARCH_BLOCKED' || error?.code === 'SEARCH_EMPTY') engineHealth.set(id, Date.now())
+      }
+    }
+    const detail = attempts.map((attempt) => `${attempt.engine}：${attempt.error ?? '空结果'}`).join('；')
+    throw Object.assign(
+      new Error(`所有引擎都没给出结果（${detail}）。可指定 engine，或用 ipsenav_webfetch 直接打开结果页。`),
+      { code: 'SEARCH_UNAVAILABLE' },
+    )
+  }
+
+  /* ------------------------------------------------------------------ *
+   * ipsenav_script：工作区 `.ipsenav/` 里的可复用脚本
+   * ------------------------------------------------------------------ */
+
+  async function scriptAction(args = {}, exec) {
+    const action = typeof args.action === 'string' && args.action.trim() ? args.action.trim() : 'list'
+    const root = workspaceOf(exec)
+    if (!root) {
+      throw Object.assign(
+        new Error('拿不到当前会话的工作区目录；脚本只能在工作区里用（DSH 会话会带 cwd）'),
+        { code: 'WORKSPACE_UNKNOWN' },
+      )
+    }
+
+    if (action === 'list') {
+      const { dir, scripts, errors } = loadWorkspaceScripts(root)
+      const exists = existsSync(dir)
+      return {
+        dir: safeRelative(root, dir) || dir,
+        exists,
+        scripts: scripts.map(summarizeScript),
+        errors,
+        hint: scripts.length === 0
+          ? '还没有脚本。用 ipsenav_script {action:"save", name:"my-flow", definition:{description, params, steps, extract}} 存一个；'
+            + 'steps 是 ipsenav_act 的动作原语，字符串里可以用 {{param}} / {{param:enc}}。格式见 skill ipsenav-browser。'
+          : `工作区里有 ${scripts.length} 个脚本；ipsenav_script {action:"run", name:"…", params:{…}} 直接跑。`,
+      }
+    }
+
+    if (action === 'show') {
+      const { scripts } = loadWorkspaceScripts(root)
+      const name = normalizeScriptName(args.name)
+      const script = scripts.find((item) => item.name === name)
+      if (!script) throw scriptNotFound(name, scripts)
+      return script
+    }
+
+    if (action === 'run') {
+      const { scripts } = loadWorkspaceScripts(root)
+      const name = normalizeScriptName(args.name)
+      const script = scripts.find((item) => item.name === name)
+      if (!script) throw scriptNotFound(name, scripts)
+      const params = resolveParams(script, args.params ?? {})
+      const { steps, extract } = renderScript(script, params)
+      const result = await request('act', {
+        steps,
+        stopOnError: args.stopOnError !== false,
+      })
+      const output = extract && result.ok ? await requestRead('extract', extract) : null
+      return {
+        name: script.name,
+        file: script.file,
+        ok: result.ok,
+        executed: result.executed ?? 0,
+        steps: compactSteps(result.steps ?? []),
+        ...(result.error ? { error: result.error } : {}),
+        ...(output ? { output } : {}),
+        durationMs: result.durationMs ?? null,
+      }
+    }
+
+    if (action === 'save') {
+      const name = normalizeScriptName(args.name)
+      if (RESERVED_SCRIPT_NAMES.has(name)) {
+        throw Object.assign(new Error(`脚本名 ${name} 与工具名冲突，换一个`), { code: 'SCRIPT_NAME_RESERVED' })
+      }
+      const definition = args.definition
+      if (!definition || typeof definition !== 'object' || Array.isArray(definition)) {
+        throw invalid('save 需要 definition 对象：{description, params, steps, extract?}')
+      }
+      const script = validateScript({ ...definition, name }, name)
+      const dir = scriptDirIn(root)
+      const file = path.join(dir, `${name}.ipsenav`)
+      const existing = findScriptFile(root, name)
+      if (existing && args.overwrite !== true) {
+        throw Object.assign(
+          new Error(`脚本 ${name} 已存在（${safeRelative(root, existing.file)}）；覆盖要传 overwrite:true`),
+          { code: 'SCRIPT_EXISTS' },
+        )
+      }
+      if (existing && path.resolve(existing.file) !== path.resolve(file)) {
+        throw Object.assign(
+          new Error(`同名脚本在 ${safeRelative(root, existing.file)} 里，而这次会写到 ${safeRelative(root, file)}；先 remove 再保存`),
+          { code: 'SCRIPT_SHADOWED' },
+        )
+      }
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(file, serializeScript(script), 'utf8')
+      return { saved: true, name, file: safeRelative(root, file), steps: script.steps.length }
+    }
+
+    if (action === 'remove') {
+      const name = normalizeScriptName(args.name)
+      const found = findScriptFile(root, name)
+      if (!found) throw scriptNotFound(name, [])
+      const dir = scriptDirIn(root)
+      const relative = path.relative(dir, found.file)
+      if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+        throw Object.assign(new Error('拒绝删除工作区脚本目录之外的文件'), { code: 'SCRIPT_WRITE_DENIED' })
+      }
+      unlinkSync(found.file)
+      return { removed: true, name, file: safeRelative(root, found.file) }
+    }
+
+    throw invalid(`未知 action: ${action}（list / run / save / show / remove）`)
+  }
+
+  /** 列表里的脚本摘要；steps 只留失败的细节和少量字段，别把整页结果再抄一遍。 */
+  function compactSteps(steps) {
+    return steps.map((step) => {
+      const out = { index: step.index, op: step.op, ok: step.ok }
+      for (const [key, value] of Object.entries(step)) {
+        if (['index', 'op', 'ok', 'startedAt', 'endedAt', 'checkpoint', 'timing'].includes(key)) continue
+        if (typeof value === 'string' && value.length > 500) out[key] = `${value.slice(0, 500)}…`
+        else out[key] = value
+      }
+      return out
+    })
+  }
+
   function toolList() {
     return [
+      tool({
+        name: 'ipsenav_webfetch',
+        description:
+          'Open an http(s) URL in the real browser and return only the nodes matching `focus` — the browser equivalent of web_fetch. '
+          + '`focus` is required: say what you want from the page (regex source, or {role|text|all|any|not}); you get matches, not a whole-page dump. '
+          + 'Use it instead of web_fetch when the page may be JS-rendered, human-verified, rate-limited or login-walled, '
+          + 'or when web_fetch already returned 403, an empty shell, a cookie wall or obviously incomplete text. '
+          + 'The browser session is reused, so later calls are cheap. Whole-page text: ipsenav_extract {mode:"text"}; '
+          + 'clicking/filling: ipsenav_act. Playbook: skill "ipsenav-browser".',
+        parameters: {
+          type: 'object',
+          required: ['url', 'focus'],
+          properties: {
+            url: { type: 'string', description: 'Absolute http(s) URL to open.' },
+            focus: {
+              description: 'What to return: regex source string, or an object {regex|text|role|region|visible|interactive|all|any|not}.',
+            },
+            level: {
+              type: 'string',
+              enum: ['outline', 'compact', 'focus', 'cursor', 'semantic', 'ocr'],
+              description: 'Usually inferred from focus; override only when you know better.',
+            },
+            limit: { type: 'integer', description: 'Maximum matched nodes (default 20).' },
+            depth: { type: 'integer', enum: [0, 1, 2], description: 'Include 0-2 levels of ancestor/descendant context around each hit.' },
+            maxChars: { type: 'integer', description: 'Output budget in characters (min 500).' },
+            timeout: { type: 'integer', description: 'Navigation timeout in ms (3000-60000, default 20000).' },
+          },
+        },
+        execute: webfetch,
+        timeoutMs: 90000,
+      }),
+
+      tool({
+        name: 'ipsenav_search',
+        description:
+          'Search the web through a real browser and return title / url / snippet. '
+          + 'Engines: bing (default; reachable from mainland China), chinaso (中国搜索, Chinese news), duckduckgo, yandex, google. '
+          + '`engine:"auto"` tries them in reachability order, skips engines that just failed, and remembers the one that worked; '
+          + 'duckduckgo / yandex / google are often blocked or captcha-walled — pass an explicit engine only when the user asks for it. '
+          + 'Use it when web_search is blocked, empty, or you need what a browser sees. '
+          + 'Then open a result with ipsenav_webfetch. Playbook: skill "ipsenav-browser".',
+        parameters: {
+          type: 'object',
+          required: ['query'],
+          properties: {
+            query: { type: 'string', description: 'Search query; Chinese is fine.' },
+            engine: {
+              type: 'string',
+              enum: ['auto', 'bing', 'chinaso', 'duckduckgo', 'yandex', 'google'],
+              description: 'Which engine to use; default auto (reachability order, with fallback).',
+            },
+            limit: { type: 'integer', description: 'Maximum results (1-20, default 10).' },
+          },
+        },
+        execute: search,
+        timeoutMs: 120000,
+      }),
+
+      tool({
+        name: 'ipsenav_script',
+        description:
+          'Saved browser scripts in this workspace\'s `.ipsenav/` directory (files `*.ipsenav` / `*.json`). '
+          + '`list` shows them, `run` executes one with params, `save` writes a new one, `show` / `remove` inspect or delete. '
+          + 'A script is JSON `{description, params, steps, extract?}`: `steps` are ipsenav_act primitives, and any string may use '
+          + '`{{param}}` or `{{param:enc}}` (URL-encoded). Use a script when the same multi-step flow repeats — one call instead of many, '
+          + 'and the next session can read it too. Format and examples: skill "ipsenav-browser".',
+        parameters: {
+          type: 'object',
+          required: ['action'],
+          properties: {
+            action: {
+              type: 'string',
+              enum: ['list', 'run', 'save', 'show', 'remove'],
+              description: 'list scripts / run one / save a new one / show its full definition / remove it.',
+            },
+            name: { type: 'string', description: 'Script name (letters, digits, dot, underscore, hyphen).' },
+            params: {
+              type: 'object',
+              additionalProperties: true,
+              description: 'run: values for the script params ({q: "…"}).',
+            },
+            definition: {
+              type: 'object',
+              additionalProperties: true,
+              description: 'save: {description, params, steps, extract?} — validated before writing.',
+            },
+            overwrite: { type: 'boolean', description: 'save: replace an existing script with the same name.' },
+            stopOnError: { type: 'boolean', description: 'run: stop at the first failing step (default true).' },
+          },
+        },
+        execute: scriptAction,
+        timeoutMs: options.actTimeoutMs,
+      }),
+
       tool({
         name: 'ipsenav_state',
         description:
@@ -979,9 +1574,9 @@ function tool({ name, description, parameters, execute, timeoutMs }) {
       schema: { description: 'Tool result; JSON text for structured data.' },
       render: (_args, value) => [{ type: 'text', text: asText(value) }],
     },
-    execute: async (args) => {
+    execute: async (args, exec) => {
       try {
-        return await execute(args ?? {})
+        return await execute(args ?? {}, exec)
       } catch (error) {
         throw toolError(error)
       }
@@ -1010,6 +1605,20 @@ function toolError(error) {
   return new Error(`[${code}] ${message}`)
 }
 
+/** 参数错误：带上 code，模型能分清"该改参数"还是"该重试"。 */
+function invalid(message) {
+  return Object.assign(new Error(message), { code: 'INVALID_ARGUMENT' })
+}
+
+/** 脚本不存在时把可用的名字带上，省一次 list 往返。 */
+function scriptNotFound(name, scripts) {
+  const available = (scripts ?? []).map((script) => script.name).slice(0, 24)
+  return Object.assign(
+    new Error(`没有脚本 ${name}${available.length ? `；可用：${available.join(', ')}` : ''}`),
+    { code: 'SCRIPT_NOT_FOUND' },
+  )
+}
+
 /* ------------------------------------------------------------------ *
  * 插件入口
  * ------------------------------------------------------------------ */
@@ -1031,7 +1640,8 @@ function registerSkill(ctx) {
       skillsCtx.skills.register({
         name: SKILL_NAME,
         description: SKILL_DESCRIPTION,
-        whenToUse: '第一次调用 ipsenav_* 工具前，或不确定观察/定位该用哪种方式时加载。',
+        whenToUse: '网页可能有人机检测、需要登录/点击，或内置 web_fetch / web_search 拿不到内容时；'
+          + '以及第一次调用 ipsenav_* 工具前，或不确定观察/定位该用哪种方式时加载。',
         content,
         path: file,
         source: 'runtime',

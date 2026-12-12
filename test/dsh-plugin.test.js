@@ -106,23 +106,23 @@ test('apply：volatile 保存重建运行时，工具不重复且卸载后清空
   }
 
   apply(ctx, config)
-  assert.equal(active.size, 9)
+  assert.equal(active.size, 12)
   assert.equal(skills, 1)
   assert.equal((events.get('loader/volatile-update') ?? []).length, 1)
 
   values.profile = 'alt'
   emit('loader/volatile-update')
-  await waitFor(() => removed === 9 && active.size === 9)
+  await waitFor(() => removed === 12 && active.size === 12)
 
-  // 连续两次保存必须排队，不能重叠成 18 个活动工具。
+  // 连续两次保存必须排队，不能重叠成 24 个活动工具。
   values.actTimeoutSeconds = 240
   emit('loader/volatile-update')
   values.mediaDir = 'D:\\media'
   emit('loader/volatile-update')
-  await waitFor(() => removed === 27 && active.size === 9)
+  await waitFor(() => removed === 36 && active.size === 12)
   assert.equal((events.get('loader/volatile-update') ?? []).length, 1)
 
   cleanup()
   await waitFor(() => active.size === 0)
-  assert.equal(removed, 36)
+  assert.equal(removed, 48)
 })

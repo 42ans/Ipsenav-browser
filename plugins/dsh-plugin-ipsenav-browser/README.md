@@ -26,6 +26,9 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
 
 | 工具 | 作用 |
 |---|---|
+| `ipsenav_webfetch` | 一次调用打开网页，只回 `focus` 命中的节点（网页抓取工具的浏览器版；`focus` 必填） |
+| `ipsenav_search` | 真实浏览器搜索：bing / 中国搜索 / duckduckgo / yandex / google；`auto` 按可达性回退并记住能用的引擎 |
+| `ipsenav_script` | 工作区 `.ipsenav/` 里的可复用脚本：`list` / `run` / `save` / `show` / `remove` |
 | `ipsenav_state` | 当前 URL、标签、加载状态、对话框、下载、录屏状态 |
 | `ipsenav_observe` | 语义快照：`outline`（默认）/ `compact` / `focus` / `cursor` / `semantic` / `brief` / `ocr` / `thumb` / `region`；找具体内容优先 `focus`（正则/角色/组合，只回命中），操作控件优先 `compact`；`maxChars` 可再压字符预算 |
 | `ipsenav_screenshot` | 截图落盘：视口 / 整页（`fullPage`）/ 单个元素（`selector`）/ 精确裁剪（`clip`）；回路径、格式、像素尺寸 |
@@ -36,9 +39,27 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
 | `ipsenav_extension` | 给会话浏览器装 / 列 / 卸 / 打开扩展：解压目录、`.zip`、`.crx`、32 位 Web Store ID；`pages` 报 popup/options；`popup` 打开真正的工具栏弹窗；第一次装会重开一次会话 |
 | `ipsenav_login` | 三步登录：`begin` 打开一个**可见**的无痕登录窗口 → 用户在里面登录 → `commit` 只复制 cookie 并关窗 |
 
+## 网页获取与搜索
+
+- `ipsenav_webfetch {url, focus}`：打开网页，只返回 `focus` 命中的节点。`focus` **必填**——说清"要页面里的什么"（正则源码，或 `{role|text|all|any|not}` 对象），不整页转储。要整页正文用 `ipsenav_extract {mode:"text"}`。
+- `ipsenav_search {query, engine?}`：在真实浏览器里搜，返回 title / url / snippet。
+- `engine:"auto"` 按可达性顺序试 **bing → 中国搜索 → yandex → duckduckgo → google**：跳过刚失败的引擎（冷却 10 分钟），并记住上次成功的那个，下次直接用它。
+- 可达性（大陆网络实测 2026-12）：`bing`（会跳 `cn.bing.com`）和 `chinaso` 通；`duckduckgo` 连接被重置、`yandex` 给验证码、`google` 连不上。默认不要指定 `google`。
+- 引擎改版导致解析不到结果时，工具会报"没有解析到结果"并自动换下一个；也可以直接用 `ipsenav_webfetch` 打开结果页读。
+
+## 工作区脚本
+
+重复的多步流程可以存成脚本，下次一条 `run` 跑完，不用每次重放。
+
+- 位置：工作区根目录下的 `.ipsenav/`（`.Ipsenav` 也认；往下最多两层，跳过 `profiles/`、`extensions/`、`tmp/`、`downloads/` 这些运行态目录和点开头的目录），后缀 `*.ipsenav` 或 `*.json`。
+- 格式：`{description, params, steps, extract?}`。`steps` 就是 `ipsenav_act` 的动作原语，字符串里 `{{q}}` 换参数、`{{q:enc}}` 做 URL 编码；`extract` 在步骤全部成功后自动执行一次 `ipsenav_extract`。
+- 一个文件放一个脚本，或 `{"scripts": {"名字": {…}}}`，或顶层直接写"名字→脚本"的映射。
+- `ipsenav_script {action:"save"}` 会先校验 op 名、参数引用、名字和体积；坏脚本不会写盘，也不影响同目录里的好脚本。
+- 脚本权限与 `ipsenav_act` 相同（能 eval 读数据、上传、开标签）；只运行自己或用户写的内容，从仓库里捡到的先 `show` 看一眼。
+
 ## 使用手册（skill）
 
-插件随包带一个 skill：**`ipsenav-browser`**。它不在每次请求里占上下文，只有模型判断"要操作浏览器"时才加载（DSH 的 skill 目录会列出它），内容是一份操作手册：默认循环、`focus` 正则/结构化查询、`compact + ref`、`extract` 读数据、`eval` 的边界、错误恢复、扩展与登录态。
+插件随包带一个 skill：**`ipsenav-browser`**。它不在每次请求里占上下文，只有模型判断"要操作浏览器"时才加载（DSH 的 skill 目录会列出它），内容是一份操作手册：什么情况直接上 Ipsenav（而不是先试 `web_fetch`）、`webfetch` / `search` / `script` 的用法、默认循环、`focus` 正则/结构化查询、`compact + ref`、`extract` 读数据、`eval` 的边界、错误恢复、扩展与登录态。
 
 - 目录项由插件在启动时用 `ctx.skills.register(...)` 注册，文件在 [`skills/ipsenav-browser/SKILL.md`](skills/ipsenav-browser/SKILL.md)；改完手册要重载插件（或重启 DSH）才会读到新正文。
 - 工具描述只保留路由级信息并指向这个 skill；细节由 skill 按需加载。

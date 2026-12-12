@@ -10,7 +10,7 @@ Ipsenav：给 LLM 的人类等价浏览器 I/O 层。两个包：
 | 包 | 目录 | 内容 |
 |---|---|---|
 | `ipsenav-browser-core` | 仓库根 | 浏览器引擎、CDP、CLI、stdio JSON-RPC、测试 |
-| `dsh-plugin-ipsenav-browser` | `plugins/dsh-plugin-ipsenav-browser/` | DeepSeek Harness Host 插件（9 个工具 + 1 个 skill + 设置页） |
+| `dsh-plugin-ipsenav-browser` | `plugins/dsh-plugin-ipsenav-browser/` | DeepSeek Harness Host 插件（12 个工具 + 1 个 skill + 设置页） |
 
 插件把 core 声明成依赖，运行时按「设置页核心目录 → `IPSENAV_DSH_REPO` → 随插件安装的 core → 同仓库的 core」解析。
 

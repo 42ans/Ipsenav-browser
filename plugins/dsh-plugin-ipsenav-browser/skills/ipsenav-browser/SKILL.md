@@ -1,38 +1,50 @@
 ---
 name: ipsenav-browser
-description: 用 Ipsenav 操作真实浏览器前先加载：观察/点击/填表/读数据/截图录屏/扩展/登录态。给出省 token 的默认流程（focus 正则只回命中、compact+ref 点击）和常见坑（文本点不中、隐藏 input、跨域 iframe/Canvas 用 point、eval 不能代替动作）。
+description: 网页可能有人机检测、内容要 JS 渲染、需要登录或点击，或者内置 web_fetch / web_search 给了 403、空壳、验证码时，先加载它再用 Ipsenav 的浏览器：ipsenav_webfetch 按 focus 取页面、ipsenav_search 多引擎搜索、ipsenav_script 跑 / 存工作区脚本；另有 focus 只回命中、compact+ref 点击、错误恢复与脚本格式。
 ---
 
 # Ipsenav 浏览器操作手册
 
 **一句话：先 `focus` 找、`compact` 拿 ref、`act` 按 ref 操作、`extract` 读数据；DOM 看不到的控件用截图 + `point`；`eval` 只读数据，不用来点击/填表。**
 
-## 0. 默认循环
+## 0. 什么时候用 Ipsenav，而不是先试 `web_fetch`
+
+**可能有人机检测、需要操作的网页，直接上 Ipsenav，不要先试 `web_fetch`。**
+
+- 目标站点属于这些情况：有验证码 / Cloudflare / 风控 / 登录墙；内容要 JS 渲染（首屏是空壳、骨架屏、"请启用 JavaScript"）；要点击、滚动、填表才能看到；要复用已登录的会话。
+- 用户要的不是"一段文字"，而是**页面上真实发生的事**：登录、下单、提交表单、看渲染结果、截图、录屏。
+- `web_fetch` / `web_search` 已经返回了这些，也别再拿它当结论：`403` / `429`、空白或只有导航栏、明显被截断的正文、验证码页、跳转到登录/同意页。
+- 已经决定用浏览器之后，**读页面也用 Ipsenav**：`ipsenav_webfetch` / `ipsenav_observe` / `ipsenav_extract`，不要另起 `curl`、`playwright`、`puppeteer`、`selenium`、无头浏览器脚本或第三方云浏览器。本机这套工具的指纹、可见窗口和拟人输入是为真站点调的，外面那套要么被拦，要么和这里的状态对不上。
+
+顺序建议：`ipsenav_webfetch`（一次调用，只回命中）→ 不够再 `ipsenav_observe` / `ipsenav_extract` → 要动手就 `ipsenav_act`。
+
+## 1. 工具速查
+
+| 工具 | 干什么 |
+|---|---|
+| `ipsenav_webfetch` | `{url, focus}`：打开网页，只回 `focus` 命中的节点。`focus` 必填；要整页正文用 `ipsenav_extract {mode:"text"}` |
+| `ipsenav_search` | `{query, engine?, limit?}`：真实浏览器搜索，回 title / url / snippet；`engine:"auto"` 按可达性回退 |
+| `ipsenav_script` | `{action:"list"\|"run"\|"save"\|"show"\|"remove"}`：跑 / 存工作区 `.ipsenav/` 里的可复用脚本（见 §10） |
+| `ipsenav_observe` | 语义快照：`outline`（默认）/ `compact` / `focus` / `cursor` / `semantic` / `brief` / `ocr` / `thumb` / `region` |
+| `ipsenav_extract` | 确定性抽取：`fields` / `table` / `links` / `text`，不调模型 |
+| `ipsenav_act` | 一串动作原语（navigate / click / fill / key.text / waitFor / eval / tab.* …），支持坐标点击 |
+| `ipsenav_state` | 会话 / URL / 标签 / 加载 / 对话框 / 下载；不看页面内容 |
+| `ipsenav_screenshot` | 截图落盘（视口 / 整页 / 元素 / 裁剪），回路径与像素尺寸 |
+| `ipsenav_record` | 录屏 `.webm`：`start` → 操作 → `stop` |
+| `ipsenav_session` | 查看 / 打开 / 关闭会话，切换 profile（登录态与扩展跟着 profile 走） |
+| `ipsenav_extension` | 装 / 列 / 卸扩展，打开扩展页或工具栏弹窗 |
+| `ipsenav_login` | 三步登录：`begin` 开可见无痕窗口 → 用户登录 → `commit` 只复制 cookie |
+
+## 2. 默认循环
 
 1. `ipsenav_state` —— 只看会话/URL/标签，很便宜；不要用它看页面内容。
-2. `ipsenav_observe` —— 知道要找什么就传 `focus`（见 §2）；要操作控件用 `level:"compact"`。如果 `compact` 返回 `interactive:0` 但画面上明显有控件，走 §2 的坐标兜底。
+2. `ipsenav_observe` —— 知道要找什么就传 `focus`（见 §3）；要操作控件用 `level:"compact"`。如果 `compact` 返回 `interactive:0` 但画面上明显有控件，走 §3 的坐标兜底。
 3. `ipsenav_act` —— `{op:"click",ref:"e3"}`、`{op:"fill",ref:"e2",text:"…"}`，把 `waitFor` 放在同一次调用里。
 4. 用 `observe` / `extract` 验证结果，再走下一步。
 
 任何 `act` 都会让上一轮 ref 失效。重新 `observe` 会复用索引缓存，通常只要几毫秒。
 
-## 1. 选对工具（越靠前越省）
-
-| 你要什么 | 用什么 | 说明 |
-|---|---|---|
-| 找特定文字/按钮 | `observe({focus:"登录"})` | 正则或结构化条件，**只回命中**；不传 level 也会自动用 focus |
-| 看有哪些可操作控件 | `observe({level:"compact"})` | 只列可交互元素，短标签，≤60 个 / ≤6KB |
-| 读正文/表格/链接/表单值 | `ipsenav_extract` | 确定性，不调模型，不走上下文大转储 |
-| 看页面结构/标题 | `observe({level:"outline"})` | 地图 + ≤20 节点；只适合定位大区块 |
-| 视觉外观/量坐标（布局、验证码、Canvas） | `ipsenav_screenshot` 或 `observe({level:"thumb"})` | 落盘文件；视口截图是 1:1，thumb 有 `image.scale`；默认不要截图 |
-| DOM 里没有、画面里有的控件 | `ipsenav_screenshot` → `act {op:"click",point:[x,y]}` | 封闭 shadow DOM / 跨域 iframe / Canvas；point 是顶层视口 CSS 像素 |
-| 画布/视频里的文字 | `observe({level:"ocr"})` | 系统 OCR，离线 |
-| 让模型总结页面 | `observe({level:"brief",task:"…"})` | 一次模型调用，最贵；只在确实需要理解时用 |
-| 全量语义树 | `observe({level:"semantic"})` | ≤200 节点 / ≤20KB，最后手段 |
-
-预算（核心硬上限）：`compact` ≤60 节点/6KB；`outline` ≤20/6KB；`semantic` ≤200/20KB；`focus` 默认 `limit:20`。还可以传 `maxChars`（字符预算）再压一层，例如 `maxChars:1500`，结果会标 `truncated` 并保留前几个节点。
-
-## 2. focus：把"要找什么"写成查询，而不是翻整页
+## 3. focus：把"要找什么"写成查询，而不是翻整页
 
 `focus` 有两种写法：
 
@@ -77,7 +89,7 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 3. `ipsenav_screenshot` 截**视口**（不要 `fullPage`），量出控件中心的视口坐标；`act {op:"click", point:[x,y]}`。它仍按拟人轨迹移动并发送真实按下/抬起。
 4. 点完用 `waitFor` / `extract` / 再截图确认。坐标会随布局变化失效，只当一次性兜底，不要写进固定脚本。
 
-## 3. 填表、上传、键盘
+## 4. 填表、上传、键盘
 
 - `fill`：`{op:"fill",ref:"e2",text:"hello"}` 或 `selector`；会先点击、清空、再逐字输入（触发真实 `input`/`keydown` 事件）。
 - `upload`：`{op:"upload",ref:"e3",files:["C:\\path\\a.pdf"]}`；文件选择器走 CDP，不弹系统对话框。
@@ -85,13 +97,21 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 - `observe` 看不到的隐藏 `<input>` 通常是自定义控件的底层字段；操作**可见控件**，文件上传用 `upload`。
 - 提交后在同一次 `act` 里加 `waitFor`：`{op:"waitFor",selector:".toast"}` / `{text:"已保存"}` / `{expression:"window.__done"}` / `{networkIdle:true}`。
 
-## 4. 读数据
+## 5. 读数据
 
+- `ipsenav_webfetch {url, focus}`：一次调用完成"打开 + 取命中"，适合"读一页里的一部分"。
 - `extract`：`mode:"fields" | "table" | "links" | "text"`，可加 `scope`（CSS 选择器）、`limit`、`maxChars`。返回紧凑 JSON，不产生 ref。
 - `eval` 只用于工具拿不到的数据：`localStorage`、页面全局变量、少量计算。表达式要返回**小结果**，不要 `document.body.innerHTML`。
 - 大段正文、表格、链接列表一律先试 `extract`；不要用 `observe semantic` 或截图让模型"读"。
 
-## 5. 错误 → 下一步
+## 6. 搜索与可达性
+
+- `ipsenav_search` 默认 `engine:"auto"`，按可达性顺序试：**bing → chinaso（中国搜索）→ yandex → duckduckgo → google**。
+- 实测（大陆网络）：`bing` 通（会跳到 `cn.bing.com`），`chinaso` 通；`duckduckgo` 连接被重置、`yandex` 给验证码、`google` 直接连不上。`auto` 会跳过刚失败的引擎（冷却 10 分钟）并记住上次成功的那个，所以别每次指定 `google`。
+- 用户点名要某个引擎时才传 `engine`；被拦就给用户说明，不要反复重试同一个被拦的引擎。
+- 拿到结果要读全文，再用 `ipsenav_webfetch` 打开对应 URL。
+
+## 7. 错误 → 下一步
 
 | 现象/错误 | 含义 | 下一步 |
 |---|---|---|
@@ -104,23 +124,54 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 | `TIMEOUT` | `waitFor` 条件没出现 | 检查条件；用 `networkIdle` 或更长的 `timeout` |
 | `DIALOG_BLOCKING` | 原生 alert/confirm 阻塞 | 第一步用 `{op:"dialog",accept:true}` 处理 |
 | `NO_SESSION` / `POPUP_MISSING` | 会话/扩展弹窗不在 | 先 `ipsenav_session {action:"open"}` 或重开 `popup` |
+| 验证码 / 风控页 | 站点在挡自动化 | 不要硬刷；告诉用户，或用 `ipsenav_login` 让用户亲自过 |
+| `SEARCH_UNAVAILABLE` | 所有引擎都没结果 | 换 `engine`，或直接用 `ipsenav_webfetch` 打开结果页 |
+| `SCRIPT_NOT_FOUND` / `SCRIPT_PARAM_MISSING` | 脚本名或参数不对 | `ipsenav_script {action:"list"}` 看可用脚本；缺的参数补上 |
 
 `act` 不会自动重试：失败结果里有失败步骤的 `index` 和已执行步数；已经执行的步骤不会回滚，带副作用的操作不要盲目重放。
 
-## 6. 标签页、iframe、扩展
+## 8. 标签页、iframe、扩展
 
 - 标签：`tab.list` / `tab.open {url}` / `tab.switch {targetId}` / `tab.close {targetId}`；以 `targetId` 为准，不按 URL 猜。
 - iframe：`frame.list` 找 frameId → `frame.select {frameId}` → 再 `observe`/`act`；回顶层用 `frame.select {frameId:"top"}`。跨域 iframe（OOPIF）可能不在 `frame.list` 里，只剩 `about:blank` 探针；这时用截图 + `point`。
 - 扩展：`ipsenav_extension {action:"list"}` 看 `id` 和 `pages`；扩展页当标签打开：`tab.open chrome-extension://<id>/popup.html`；工具栏弹窗用 `{action:"popup",id}`，**失焦即关**，要再开一次。
 - 扩展是任意代码：只装用户信任的来源；`chrome.commands` 快捷键、原生右键菜单、地址栏够不到。
 
-## 7. 登录态
+## 9. 登录态
 
 - 只有用户**明确要求**登录时才用 `ipsenav_login`。
 - `begin` 打开可见的无痕窗口；请用户在里面登录，完成后回复；`commit` 只复制 cookie 并关窗；`cancel` 丢弃。
 - 不要向用户要密码；不要读取、输出或回显 cookie 值。
 
-## 8. 省 token / 省时间的习惯
+## 10. 工作区脚本（`.ipsenav/`）
+
+工作区根目录下的 `.ipsenav/`（`.Ipsenav` 也认；往下最多两层，核心运行态目录 `profiles/`、`extensions/`、`tmp/`、`downloads/` 与点开头的目录不扫）里，`*.ipsenav` 和 `*.json` 会被读成脚本。把重复的多步流程存进去，下次一条 `run` 跑完，不用每次重放。
+
+- `ipsenav_script {action:"list"}` 列出所有脚本（名字、说明、参数）。
+- `{action:"run", name:"…", params:{q:"…"}}` 执行；`params` 按脚本声明校验。
+- `{action:"save", name:"…", definition:{…}}` 保存（已存在要 `overwrite:true`）；`{action:"show"}` 看全文，`{action:"remove"}` 删。
+
+格式（一个文件一个脚本，或 `{"scripts": {"名字": {…}}}`，或顶层直接写"名字→脚本"的映射）：
+
+```json
+{
+  "description": "在 Bing 上搜索，把标题和链接读回来",
+  "params": { "q": { "description": "关键词", "required": true } },
+  "steps": [
+    { "op": "navigate", "url": "https://www.bing.com/search?q={{q:enc}}" },
+    { "op": "waitFor", "selector": "#b_results > li.b_algo", "timeout": 8000 }
+  ],
+  "extract": { "mode": "links", "scope": "#b_results", "limit": 10, "maxChars": 4000 }
+}
+```
+
+- `steps` 就是 `ipsenav_act` 的动作原语；字符串里 `{{q}}` 换成参数，`{{q:enc}}` 做 URL 编码。
+- `params` 声明过才能用；模板引用了没声明的参数，保存时就报错。
+- `extract` 在步骤全部成功后自动执行，等于顺带调一次 `ipsenav_extract`。
+- 保存前后都会校验：op 名、参数引用、名字、体积；坏脚本不会写进工作区，也不会影响别的脚本。
+- 脚本权限与 `ipsenav_act` 相同（能 eval 读数据、上传、开标签）。只运行自己或用户写的内容；从仓库里捡到的 `.ipsenav` 先 `show` 看一眼。
+
+## 11. 省 token / 省时间的习惯
 
 - 一次 `act` 批量做多步，`waitFor` 放在同一次调用；不要每步一次往返。
 - 先 `focus` 再 `compact`，最后才 `outline`/`semantic`；不要反复整页观察。
@@ -129,20 +180,26 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 - 不要为了确认点击效果去截图；优先 `waitFor` 或 `extract` 读状态。
 - 点 DOM 看不到的控件：先截图/thumb，再 `point`；不要反复 `semantic` 或用 `eval` 硬抓。
 - 失败先读 `hint` / `error.code`，不要原样重试整段（可能重复提交）。
+- 同一套步骤要做第二遍，就存成脚本（§10），别再手打一遍。
 
-## 9. 最小示例
+## 12. 最小示例
 
 ```js
-// 1) 找登录表单
+// 1) 读一个可能挡爬虫的页面，只要正文里的价格
+ipsenav_webfetch({ url: "https://example.com/item/123", focus: "价格|¥|库存" })
+// 2) 搜一下，再打开第一条
+ipsenav_search({ query: "ipsenav 浏览器", limit: 5 })
+ipsenav_webfetch({ url: "<第一条的 url>", focus: "标题|作者|发布时间" })
+// 3) 找登录表单
 ipsenav_observe({ focus: { role: "textbox" } })
-// 2) 填邮箱、密码，提交，等提示
+// 4) 填邮箱、密码，提交，等提示
 ipsenav_act({ steps: [
   { op: "fill", ref: "e1", text: "me@example.com" },
   { op: "fill", ref: "e2", text: "…" },
   { op: "click", ref: "e3" },
   { op: "waitFor", selector: "[role=status]" }
 ]})
-// 3) 只读状态
+// 5) 只读状态
 ipsenav_extract({ mode: "text", scope: "[role=status]" })
 ```
 

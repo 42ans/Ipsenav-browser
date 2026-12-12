@@ -58,7 +58,7 @@
 | 决定 | 默认 | 理由 |
 |---|---|---|
 | 插件形态 | **Host 插件 + 0.9.0 的 `plugins.row.config` 设置页**（无会话面板 / 登录按钮） | 最小可用；会话 UI 放第二版 |
-| 工具 | 9 个：`ipsenav_observe` / `ipsenav_act` / `ipsenav_extract` / `ipsenav_state` / `ipsenav_session` / `ipsenav_login` / `ipsenav_screenshot` / `ipsenav_record` / `ipsenav_extension`（0.6.0 起补扩展，0.7.0 起补扩展 UI） | 覆盖"看 / 动 / 抽 / 状态 / 会话 / 登录 / 截图 / 录屏 / 扩展 / 扩展 UI" |
+| 工具 | 12 个：`ipsenav_webfetch` / `ipsenav_search` / `ipsenav_script`（0.11.0 起补，网页获取与工作区脚本）+ 原有的 `ipsenav_observe` / `ipsenav_act` / `ipsenav_extract` / `ipsenav_state` / `ipsenav_session` / `ipsenav_login` / `ipsenav_screenshot` / `ipsenav_record` / `ipsenav_extension`（0.6.0 起补扩展，0.7.0 起补扩展 UI） | 覆盖"取页面 / 搜索 / 复用脚本 / 看 / 动 / 抽 / 状态 / 会话 / 登录 / 截图 / 录屏 / 扩展 / 扩展 UI"；`webfetch` / `search` 是给内置 `web_fetch` / `web_search` 被拦时准备的路由入口 |
 | 工具前缀 | `ipsenav_` | 避免和其他插件的 `browser_*` 撞名 |
 | 会话 | 插件进程内**一个** session，首次调用惰性 `session.open`；`ipsenav_session` 可 open/close/status | 简单；多 agent 并发留到下一版 |
 | profile | 默认 `work`；环境变量 `IPSENAV_DSH_PROFILE` 可覆盖；`ipsenav_session({action:"open", profile})` 可换；0.9.0 起设置页可改 | 登录态要跨会话，一次性 profile 没意义 |
