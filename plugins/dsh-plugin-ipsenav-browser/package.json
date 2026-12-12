@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-ipsenav-browser",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "type": "module",
   "description": "Drive a real Chrome from DeepSeek Harness with faithful fingerprint emulation and human-like input: observe, click, fill, screenshot, record, extensions, persistent logins.",
   "license": "GPL-3.0-or-later",
