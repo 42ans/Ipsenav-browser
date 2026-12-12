@@ -338,29 +338,61 @@ async function wheel(session, step) {
 }
 
 async function typeText(session, step, seed, timing) {
+  // 文本到这里已经是解码后的明文（JSON / RPC 层处理过转义），本层不再解析反斜杠：
+  // `C:\temp` 就是反斜杠 + temp，不是制表符。多解一层会把路径、正则、代码片段改坏。
+  // 唯一要翻译的是真换行——它在人手里就是按一次回车。
   const text = String(step.text ?? '');
   if (!text) return { chars: 0 };
 
-  if (step.mode === 'ime') {
-    // 组合 → 更新 → 提交：页面会看到 compositionstart/update/end 与 isComposing=true。
-    const preedit = text.length > 2 ? text.slice(0, 2) : text;
-    await session.input.imeSetComposition(preedit, preedit.length, preedit.length);
-    await sleep(30);
-    if (preedit !== text) {
-      await session.input.imeSetComposition(text, text.length, text.length);
-      await sleep(30);
+  const lines = text.split(/\r\n|\r|\n/);
+  const mode = step.mode ?? 'commit';
+  let chars = 0;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    if (i > 0) {
+      // 用完整按键序列（rawKeyDown → char → keyUp）：只发 keyDown 时表单不会提交、
+      // contenteditable 也不会换段，页面等的是 char 事件。
+      await session.input.char('\n');
+      await sleep(36 + ((seed + i) % 28));
     }
-    await session.input.insertText(text);
-    await sleep(20);
-    return { chars: [...text].length, mode: 'ime' };
+    const line = lines[i];
+    if (!line) continue;
+
+    if (mode === 'ime') {
+      chars += await typeImeLine(session, line);
+    } else if (mode === 'fast') {
+      await session.input.insertText(line);
+      chars += [...line].length;
+    } else {
+      chars += await typeCommitLine(session, line, seed + i, timing, step.wpm ?? 45);
+    }
   }
 
-  if (step.mode === 'fast') {
-    await session.input.insertText(text);
-    return { chars: [...text].length, mode: 'fast' };
-  }
+  if (mode !== 'fast' && mode !== 'ime') await flushGuarded(session);
+  return {
+    chars,
+    ...(lines.length > 1 ? { lines: lines.length, enters: lines.length - 1 } : {}),
+    mode,
+  };
+}
 
-  const plan = planType({ text, seed, wpm: step.wpm ?? 45 });
+async function typeImeLine(session, text) {
+  // 组合 → 更新 → 提交：页面会看到 compositionstart/update/end 与 isComposing=true。
+  const preedit = text.length > 2 ? text.slice(0, 2) : text;
+  await session.input.imeSetComposition(preedit, preedit.length, preedit.length);
+  await sleep(30);
+  if (preedit !== text) {
+    await session.input.imeSetComposition(text, text.length, text.length);
+    await sleep(30);
+  }
+  await session.input.insertText(text);
+  await sleep(20);
+  return [...text].length;
+}
+
+/** 拟人逐字输入一行；flush 由调用方在整段结束后做一次。 */
+async function typeCommitLine(session, text, seed, timing, wpm) {
+  const plan = planType({ text, seed, wpm });
   let target = nowUs();
   for (const item of plan) {
     target += item.delayMs * 1000;
@@ -368,8 +400,7 @@ async function typeText(session, step, seed, timing) {
     session.input.charFast(item.char);
     recordTiming(timing, target, nowUs());
   }
-  await flushGuarded(session);
-  return { chars: plan.length, mode: 'commit' };
+  return plan.length;
 }
 
 async function click(session, step, seed, timing) {
@@ -449,7 +480,12 @@ async function fill(session, step, seed, timing) {
     await session.input.keyDown('Backspace');
     await session.input.keyUp('Backspace');
   }
-  const typed = await typeText(session, { op: 'key.text', text, mode: step.mode ?? 'commit', wpm: step.wpm }, (seed + 13) >>> 0, timing);
+  const typed = await typeText(session, {
+    op: 'key.text',
+    text,
+    mode: step.mode ?? 'commit',
+    wpm: step.wpm,
+  }, (seed + 13) >>> 0, timing);
   return {
     ...typed,
     target: step.ref ?? step.selector ?? clicked.target,

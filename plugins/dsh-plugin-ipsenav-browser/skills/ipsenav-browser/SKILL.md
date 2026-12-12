@@ -93,6 +93,12 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 ## 4. 填表、上传、键盘
 
 - `fill`：`{op:"fill",ref:"e2",text:"hello"}` 或 `selector`；会先点击、清空、再逐字输入（触发真实 `input`/`keydown` 事件）。
+- 换行就是按回车：`text` 里的**真换行**会被按一次回车。`{op:"fill",ref:"e1",text:"搜索词\n"}` 一次完成"填 + 回车"，不用再拆 `key.down`/`key.up`。单行输入框会提交表单，`textarea` / 富文本会换行或换段。
+- **不要在这里再写转义。** `text` 是已经解码好的字符串：JSON 里的 `\n` 到你手上就是换行、`\\` 就是一个反斜杠，照原样传进 `text` 就行。再套一层会打出多余的反斜杠，或者把 `C:\temp` 里的 `\t` 变成制表符。
+  - 想在页面上打出**字面**的 `C:\temp`：JSON 写 `"C:\\temp"`，`text` 收到 `C:\temp`，页面就得到 `C:\temp`。
+  - 想在页面上打出**字面**的反斜杠 + n 两个字符：JSON 写 `"\\n"`，`text` 收到 `\n`，页面得到 `\n`，**不会**按回车。
+- `"Enter"`、`"Tab"` 是**字面字母**，`key.text` 不会把它们当键名（写 `text:"Enter"` 就会在输入框里打出 E-n-t-e-r）。要按键名用 `key.down` + `key.up`（如 `{op:"key.down",key:"Tab"}`）。
+- 富文本编辑器（`contenteditable`、带工具栏的编辑器）里 Markdown 是**普通字符**：`**加粗**` 不会变粗，编辑器自己的源码视图还可能把星号存成反斜杠转义。要排版先点它自己的「源码 / Markdown」切换再填；不要期待 `fill` 替你渲染。
 - `upload`：`{op:"upload",ref:"e3",files:["C:\\path\\a.pdf"]}`；文件选择器走 CDP，不弹系统对话框。
 - 自定义下拉/级联：先点可见的触发器，再 `observe({level:"compact"})` 看弹出的选项，按 ref 点；不要直接改隐藏 input 的值。
 - `observe` 看不到的隐藏 `<input>` 通常是自定义控件的底层字段；操作**可见控件**，文件上传用 `upload`。
@@ -207,6 +213,7 @@ ipsenav_act({ steps: [
 - 不要为了确认点击效果去截图；优先 `waitFor` 或 `extract` 读状态。
 - 点 DOM 看不到的控件：先截图/thumb，再 `point`；不要反复 `semantic` 或用 `eval` 硬抓。
 - 失败先读 `hint` / `error.code`，不要原样重试整段（可能重复提交）。
+- 往 `text` 里塞字符串时别手工转义：JSON 已经解码过，`\n` 就是换行、`\\` 就是一个反斜杠（§4）。
 - 同一套步骤要做第二遍，就存成脚本（§10），别再手打一遍。
 
 ## 13. 最小示例

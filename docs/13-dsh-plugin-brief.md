@@ -373,4 +373,5 @@ plugins/dsh-plugin-ipsenav-browser/
 | 移动端 | `viewport.set` 收 `device`（4 个预设：视口 + DPR + touch）/ `mobile` / `touch` / `maxTouchPoints` / `userAgent`；`reset` 在无头下回基础视口而不是窗口原始尺寸 |
 | 文案定位 | `matches` 改为去重后的不同目标数；多目标回 `candidates`（`tag` / `role` / `text` / `path` / `box`，`path` 可直接当 `selector`）；`click` / `locate` 都带 |
 | 脚本 | `SCRIPT_OPS` 增加 `assert` / `devtools`；空 assert 保存时被拦下；`.ipsenav` 脚本因此能自带成功判据 |
-| 测试 | 新增 `test/diagnostics.test.js`（6 项）与脚本校验 1 项；`test/dsh-plugin.test.js` 工具数 12 → 13；全量 **211 项**（见 [mvp.md](mvp.md)） |
+| 打字 | `key.text` / `fill` 的 `text` 是已经解码的明文，本层**不再解析反斜杠**（`C:\temp` 就是反斜杠加 `temp`，二次转义会把路径/正则/代码改坏）；真换行按一次完整回车（单行输入框提交、textarea 换行、contenteditable 换段），一次 `fill` 就能"填完按回车"。Skill 里明确写了"不要在这里再写转义"与字面对照 |
+| 测试 | 新增 `test/diagnostics.test.js`（6 项）、`test/typing.test.js`（5 项）与脚本校验 1 项；`test/dsh-plugin.test.js` 工具数 12 → 13；全量 **216 项**（见 [mvp.md](mvp.md)） |

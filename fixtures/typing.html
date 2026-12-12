@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>打字</title>
+</head>
+<body>
+  <form id="search-form">
+    <input id="query" name="q" placeholder="搜索" />
+    <button type="submit" id="go">搜索</button>
+  </form>
+  <p id="status">idle</p>
+
+  <label for="body">多行</label>
+  <textarea id="body" rows="4" cols="30"></textarea>
+
+  <label for="editor">富文本</label>
+  <div id="editor" contenteditable="true" style="min-height: 40px; border: 1px solid #ccc"></div>
+
+  <script>
+    document.getElementById('search-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      document.getElementById('status').textContent = 'submitted:' + document.getElementById('query').value;
+    });
+  </script>
+</body>
+</html>

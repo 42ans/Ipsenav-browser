@@ -67,6 +67,7 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
 - 断言"这一段操作 0 控制台错误、0 CSP 违规"：先 `{op:"devtools",action:"clear"}`，再跑操作，最后 `{op:"assert", consoleErrors:0, cspViolations:0}`。
 - 移动端：`{op:"viewport.set", device:"iphone-13"}`（还有 `iphone-se` / `pixel-5` / `ipad-mini`）给视口 + DPR + touch；需要连 UA 一起换时加 `userAgent`。布局宽度看页面自己的 viewport meta，没有 meta 时是 980 而不是设备宽度。
 - 文案定位的 `matches` 是**不同目标数**；多目标时结果带 `candidates`（`tag` / `role` / `text` / `path` / `box`），`path` 可以直接当 `selector` 用。
+- 打字：`fill` / `key.text` 的 `text` 是**已经解码好的字符串**，本层不再解析反斜杠。`text` 里的真换行等于按一次回车——`{op:"fill",ref:"e1",text:"关键词\n"}` 一步完成"填 + 提交"。别再手工转义：JSON 里 `"C:\\temp"` 到手上就是一个反斜杠加 `temp`，照原样传即可；多套一层会打出多余的反斜杠或把 `\t` 变成制表符。`"Enter"` 是四个字母，不是键名，按键用 `key.down` / `key.up`。富文本编辑器里 Markdown 只是普通字符，要排版先点它自己的源码模式。
 
 ## 使用手册（skill）
 

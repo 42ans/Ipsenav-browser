@@ -34,6 +34,8 @@
 | `key.up` | 同上 | |
 | `key.text` | `text`、`mode: "commit" \| "fast" \| "ime"`、`wpm` | `commit` 逐键发 `rawKeyDown`→`char`→`keyUp`（拟人）；`fast` 走 `Input.insertText`（只触发 input，不触发 keydown）；`ime` 走 `Input.imeSetComposition` 组合后提交（页面可见 `compositionstart/update/end`） |
 
+> 文本里的换行（v0.23）：`text` 是**已解码的明文**——JSON / RPC 层已经把 `\n`、`\\` 这类转义解完了，本层不再解析反斜杠，`\` 就是字面反斜杠（`C:\temp` 打到页面上仍是 `C:\temp`，不会变成制表符）。唯一翻译的是**真换行**（LF / CRLF / CR）：输入时按一次完整回车（`rawKeyDown`→`char`→`keyUp`），单行输入框会提交，`textarea` 与 `contenteditable` 会换行/换段，等价于人按回车。返回里多出 `lines` / `enters`（>1 行时才出现）。
+
 > 中文输入（v0.8）：用 `key.text` 的 `mode: "ime"`，走 `Input.imeSetComposition` + 提交，保证 `compositionstart/update/end` 与 `isComposing` 的顺序。
 
 ### 页面与环境
@@ -176,7 +178,7 @@ observe({ level: "brief", task: "这个页面是做什么的？", mode: "auto" |
 | `clickAndWait(target, until, timeout)` | `click` + `waitFor` | 超时错误里带 `clicked: true`，调用方知道点击已发生 |
 | `runUntil(steps, until, timeout, retries≤5)` | 递归 `steps` + `waitFor` | 条件不成立/步骤失败时按退避重试整段，返回 attempts |
 | `waitForStable(quietMs, timeout)` | `waitFor networkIdle` + 页面 MutationObserver | 网络空闲且 DOM 在 quietMs 内无变化 |
-| `fill(target, text)` | `click` → `key.text` | 先清空（`Ctrl+A` + `Backspace`）可选；`text` 也接受 `value` 别名 |
+| `fill(target, text)` | `click` → `key.text` | 先清空（`Ctrl+A` + `Backspace`）可选；`text` 也接受 `value` 别名；本层不做二次转义，`text` 里的真换行等于按回车（`"搜索词\n"` 就是填完提交） |
 | `scrollTo(ref)` | `mouse.wheel` 或 `eval(scrollIntoView)` | 用 wheel 更拟人 |
 | `hover(target)` | `mouse.move` + 停留 | |
 | `drag(from, to, mode?)` | 指针式：`mouse.down` → 多段 `move` → `mouse.up`；`mode:"html5"`：`dragEnter/dragOver/drop` | HTML5 无法合成 `dragstart/dragend`，见风险 |

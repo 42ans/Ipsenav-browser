@@ -54,7 +54,7 @@ v0.19.0 新增——**截图落盘 + 录屏**（DSH 插件补 `ipsenav_screensho
 
 原因：系统 Chrome 137+ 移除了 `--load-extension`，只能走运行时 `Extensions.loadUnpacked`（Chrome 158 + `--enable-unsafe-extension-debugging` 实测可用），见 D34。
 
-v0.23.0 新增——**判定与诊断：`assert` / `devtools` / 移动端视口 / 文案候选**（插件 0.12.0）：
+v0.23.0 新增——**判定与诊断：`assert` / `devtools` / 移动端视口 / 文案候选 / 打字换行**（插件 0.12.0）：
 
 | 项 | 内容 | 实测（本机） |
 |---|---|---|
@@ -63,6 +63,7 @@ v0.23.0 新增——**判定与诊断：`assert` / `devtools` / 移动端视口 
 | 移动端 | `viewport.set` 支持 `device`（`iphone-13` / `iphone-se` / `pixel-5` / `ipad-mini`）、`mobile` / `touch` / `userAgent`；`reset` 回基础视口 | `iphone-13`：`innerWidth 390`、`maxTouchPoints 5`、`pointer:coarse true`；无 viewport meta 的页面布局宽度是 980（Chrome 规则），已在手册写明 |
 | 文案定位 | `matches` 改成"去重后的不同目标数"（祖先容器不再计入）；多目标时回 `candidates`（`tag` / `role` / `text` / `path` / `box`），`path` 可直接当 `selector` | 同页一个「发布」→ `matches:1`（修复前报 4）；三个「引用」→ `matches:3` + 3 条候选，按 `path` 点中指定那一个 |
 | 脚本 | `.ipsenav` 脚本允许 `assert` / `devtools` 步骤；空 `assert` 在保存时被拦下 | 纯函数测试 17 项全过；插件工具数 12 → 13 |
+| 打字 | `fill` / `key.text` 的 `text` 是已解码明文，本层不解析反斜杠；真换行按一次完整回车（单行输入框提交、textarea 换行、富文本换段） | textarea 填两行 → 值为两行、回 `lines:2 / enters:1`；`fill "Ipsena\n"` 一次调用即触发提交；contenteditable 换段；`C:\temp` 原样落成反斜杠 + `temp`，`snake\n` 仍是两个字符且不提交 |
 
 v0.22.0 拆包——**`ipsenav-browser-core` + `dsh-plugin-ipsenav-browser`**：根目录是核心包（浏览器引擎、CLI、RPC 与测试），`plugins/dsh-plugin-ipsenav-browser/` 是 DSH 适配层；插件通过 `repo` 设置或 `IPSENAV_DSH_REPO` 指向核心 checkout。DSH 显示名由 `locale/zh.json` / `locale/en.json` 的 `meta.title` 提供（Ipsenav 浏览器 / Ipsenav Browser），`package.json` 的 `./locale/*.json` 导出必须保留。`test/dsh-plugin.test.js` 增加包名、显示名和导出断言。
 
