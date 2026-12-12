@@ -282,6 +282,17 @@ export async function serve({ input = process.stdin, output = process.stdout } =
       return session.state();
     },
 
+    /** 开发者工具面：控制台 / 浏览器日志 / 网络失败；clear 让下一段操作从干净计数开始。 */
+    devtools: async (params = {}) => {
+      const session = requireSession(sessions, params.sessionId);
+      return session.devtools({
+        action: params.action ?? 'summary',
+        source: params.source,
+        level: params.level,
+        limit: params.limit,
+      });
+    },
+
     eval: async (params = {}) => {
       const session = requireSession(sessions, params.sessionId);
       await session.ensureAlive();

@@ -292,25 +292,66 @@ async function resolveText(session, text, frameId) {
         controls.push(control);
       }
     }
-    const pool = controls.length > 0 ? controls : candidates;
+    // 没有控件的候选里只留"最内层"的那几个：祖先容器的 innerText 也含这段字，
+    // 全算进来会让一个按钮报出十个匹配（模型会以为有十个同名控件）。
+    const loose = candidates.filter(
+      (el) => !controlOf(el) && !candidates.some((other) => other !== el && el.contains(other)),
+    );
+    // 有控件就按控件点（同一个按钮里的文本节点、内层 span 收敛成 1 个）；
+    // 没有控件才退回文本元素。matches 报的是"去重后的不同目标数"。
+    const pool = controls.length > 0 ? controls : loose.length > 0 ? loose : candidates;
+    const targetCount = new Set([...controls, ...loose]).size;
     const exact = (el) => compact(label(el)) === wanted;
+    const area = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width * r.height;
+    };
     pool.sort((a, b) => {
       const exactA = exact(a) ? 0 : 1;
       const exactB = exact(b) ? 0 : 1;
       if (exactA !== exactB) return exactA - exactB;
-      const ra = a.getBoundingClientRect();
-      const rb = b.getBoundingClientRect();
-      return ra.width * ra.height - rb.width * rb.height;
+      return area(a) - area(b);
     });
+
+    // 给每个候选一条可以直接用的 CSS 路径：同名控件靠它区分，不用再猜 nth。
+    const pathOf = (el) => {
+      const parts = [];
+      let current = el;
+      for (let depth = 0; depth < 8 && current && current !== document.body; depth += 1) {
+        if (current.id && document.querySelectorAll('#' + CSS.escape(current.id)).length === 1) {
+          parts.unshift('#' + CSS.escape(current.id));
+          break;
+        }
+        let part = current.tagName.toLowerCase();
+        const parent = current.parentElement;
+        const sameTag = parent ? [...parent.children].filter((sibling) => sibling.tagName === current.tagName) : [];
+        if (sameTag.length > 1) part += ':nth-of-type(' + (sameTag.indexOf(current) + 1) + ')';
+        parts.unshift(part);
+        current = current.parentElement;
+      }
+      return parts.join(' > ');
+    };
+    const described = pool.slice(0, 5).map((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        tag: el.tagName.toLowerCase(),
+        role: (el.getAttribute('role') || '').toLowerCase() || null,
+        text: label(el).slice(0, 60),
+        path: pathOf(el),
+        box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+      };
+    });
+
     const el = pool[0];
     el.scrollIntoView({ block: 'center', inline: 'center' });
     const measured = measure(el);
     return {
       ...measured,
-      matches: candidates.length,
+      matches: Math.max(1, targetCount),
       controls: controls.length,
       interactive: controls.length > 0,
       tag: el.tagName.toLowerCase(),
+      ...(targetCount > 1 ? { candidates: described } : {}),
     };
   })()`;
   const measured = await session.eval(expression, { frameId });
@@ -329,6 +370,7 @@ async function resolveText(session, text, frameId) {
     covered: measured.covered,
     interactive: measured.interactive === true,
     tag: measured.tag,
+    ...(measured.candidates ? { candidates: measured.candidates } : {}),
   };
 }
 
@@ -371,6 +413,7 @@ export async function resolveTarget(session, spec = {}) {
       covered: Boolean(found.covered),
       ...(found.interactive === false ? { interactive: false } : {}),
       ...(found.tag ? { tag: found.tag } : {}),
+      ...(found.candidates ? { candidates: found.candidates } : {}),
       ...(spec.ref ? { ref: spec.ref } : {}),
     };
   }
@@ -393,6 +436,7 @@ export async function resolveTarget(session, spec = {}) {
     frameId: found.frameId ?? null,
     matches: found.matches ?? 1,
     covered,
+    ...(found.candidates ? { candidates: found.candidates } : {}),
     ...(spec.ref ? { ref: spec.ref } : {}),
     ...(found.backendNodeId ? { backendNodeId: found.backendNodeId } : {}),
   };

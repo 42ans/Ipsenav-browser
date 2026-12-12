@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ipsenav Diagnostics</title>
+  </head>
+  <body>
+    <div id="app">
+      <section class="toolbar">
+        <button id="preview">预览</button>
+        <button id="toolbar-quote">引用</button>
+        <button id="publish">发布</button>
+      </section>
+      <section class="comments">
+        <article class="comment"><p>第一条</p><button id="comment-quote">引用</button></article>
+        <article class="comment"><p>第二条</p><button id="comment-quote-2">引用</button></article>
+      </section>
+      <p id="status">就绪</p>
+    </div>
+    <script>
+      for (const button of document.querySelectorAll('button')) {
+        button.addEventListener('click', () => {
+          document.getElementById('status').textContent = '点了 ' + button.id;
+        });
+      }
+    </script>
+  </body>
+</html>

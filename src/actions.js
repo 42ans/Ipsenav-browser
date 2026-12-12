@@ -201,6 +201,10 @@ async function runOne(session, step, seed, timing) {
       return { scripts: session.listInitScripts() };
     case 'locate':
       return locate(session, step);
+    case 'assert':
+      return assertStep(session, step);
+    case 'devtools':
+      return session.devtools(step);
     case 'moveTo':
       return moveTo(session, step, seed, timing);
     case 'clickAndWait':
@@ -404,6 +408,7 @@ async function click(session, step, seed, timing) {
     pauseMs: pause,
     ...(point.covered ? { covered: true } : {}),
     ...(point.matches > 1 ? { matches: point.matches } : {}),
+    ...(point.candidates ? { candidates: point.candidates } : {}),
     ...(hint ? { hint } : {}),
   };
 }
@@ -423,7 +428,10 @@ function clickHint(step, point) {
     hints.push('点击位置被其它元素覆盖，可能没点中目标；先 observe({level:"compact"}) 看遮挡，或按 ref 重试');
   }
   if ((byText || byRole) && point.matches > 1) {
-    hints.push(`按${byText ? '文本' : '角色'}匹配到 ${point.matches} 个元素，定位是启发式的；点不中时改用 observe({level:"compact"}) 的 ref`);
+    hints.push(
+      `按${byText ? '文本' : '角色'}匹配到 ${point.matches} 个不同目标，点了第一个；`
+      + '点不中时用 observe({level:"compact"}) 的 ref，或按 candidates 里的 path 用 selector 点',
+    );
   } else if (step.selector && point.matches > 1) {
     hints.push(`选择器匹配到 ${point.matches} 个元素，只点了第一个；用更具体的选择器或 observe({level:"compact"}) 的 ref`);
   }
@@ -561,7 +569,15 @@ async function drag(session, step, seed, timing) {
 
 async function locate(session, step) {
   const point = await resolveTarget(session, step);
-  return { target: point.ref ?? 'point', x: point.x, y: point.y, box: point.box, matches: point.matches, covered: point.covered };
+  return {
+    target: point.ref ?? 'point',
+    x: point.x,
+    y: point.y,
+    box: point.box,
+    matches: point.matches,
+    covered: point.covered,
+    ...(point.candidates ? { candidates: point.candidates } : {}),
+  };
 }
 
 async function moveTo(session, step, seed, timing) {
@@ -707,6 +723,178 @@ function recordTiming(timing, plannedUs, actualUs) {
   timing.planned.push(round3(plannedUs / 1000));
   timing.actual.push(round3(actualUs / 1000));
   timing.deviation.push(round3(Math.abs(actualUs - plannedUs) / 1000));
+}
+
+/**
+ * 断言：把"页面应该是什么样"写成一步，不成立就抛 ASSERTION_FAILED。
+ *
+ * 这是给 agent 与 CI 共用的判定层：act 在 CLI 下失败就非零退出，DSH 里则把
+ * expected/actual 直接回给模型。计数类条件读会话计数器（console / 异常 / CSP / 网络），
+ * 默认是"不超过 N"；`timeout` 给了就轮询到成立，适合等异步渲染。
+ */
+async function assertStep(session, step) {
+  const spec = buildAssertChecks(step);
+  if (!spec.domChecks.length && !spec.counterChecks.length && !spec.expressionCheck) {
+    throw new IpsenavError(
+      Codes.INVALID_ARGUMENT,
+      'assert 需要至少一个条件：text / absent / selector / count / url / urlRegex / title / expression / consoleErrors / pageErrors / cspViolations / networkFailures',
+    );
+  }
+
+  const timeout = Math.max(0, Number(step.timeout ?? 0));
+  const interval = Math.max(50, Number(step.interval ?? 150));
+  const deadline = Date.now() + timeout;
+  const startedAt = Date.now();
+
+  for (;;) {
+    const checks = await runAssertChecks(session, spec, step.frameId);
+    const failed = checks.filter((check) => !check.ok);
+    if (failed.length === 0) {
+      return { ok: true, checks, ...(timeout ? { waitedMs: Date.now() - startedAt } : {}) };
+    }
+    if (Date.now() >= deadline) {
+      throw new IpsenavError(
+        Codes.ASSERTION_FAILED,
+        `断言失败：${failed.map((check) => `${check.name} 期望${check.expected}，实际 ${check.actual}`).join('；')}`,
+        { checks, failed },
+      );
+    }
+    await sleep(interval);
+  }
+}
+
+/** 把一步 assert 拆成"页面里求值"与"读计数器"两摞检查。 */
+function buildAssertChecks(step) {
+  const domChecks = [];
+  const counterChecks = [];
+  let expressionCheck = null;
+  const add = (check) => domChecks.push({ id: `check${domChecks.length}`, ...check });
+
+  if (typeof step.text === 'string' && step.text) {
+    add({ name: 'text', kind: 'text', value: step.text, expected: `包含「${step.text}」` });
+  }
+  const absent = Array.isArray(step.absent) ? step.absent : typeof step.absent === 'string' ? [step.absent] : [];
+  for (const value of absent) {
+    if (!value) continue;
+    add({ name: 'absent', kind: 'absent', value, expected: `不包含「${value}」` });
+  }
+  if (typeof step.selector === 'string' && step.selector) {
+    add({ name: 'selector', kind: 'selector', value: step.selector, expected: `存在 ${step.selector}` });
+  }
+  if (step.count) {
+    const count = typeof step.count === 'number'
+      ? { selector: step.selector, eq: step.count }
+      : step.count;
+    if (!count.selector) {
+      throw new IpsenavError(Codes.INVALID_ARGUMENT, 'assert.count 需要 selector（例如 {selector:".item", min:1}）');
+    }
+    if (count.eq === undefined && count.min === undefined && count.max === undefined) {
+      throw new IpsenavError(Codes.INVALID_ARGUMENT, 'assert.count 需要 eq / min / max 之一');
+    }
+    add({ name: 'count', kind: 'count', selector: count.selector, rules: count });
+  }
+  if (typeof step.url === 'string' && step.url) {
+    add({ name: 'url', kind: 'url', value: step.url, expected: `包含 ${step.url}` });
+  }
+  if (typeof step.urlRegex === 'string' && step.urlRegex) {
+    add({ name: 'urlRegex', kind: 'urlRegex', value: step.urlRegex, expected: `匹配 /${step.urlRegex}/` });
+  }
+  if (typeof step.title === 'string' && step.title) {
+    add({ name: 'title', kind: 'title', value: step.title, expected: `包含「${step.title}」` });
+  }
+  if (typeof step.expression === 'string' && step.expression) {
+    expressionCheck = { name: 'expression', source: step.expression, awaitPromise: step.awaitPromise === true };
+  }
+
+  for (const [name, code] of [
+    ['consoleErrors', 'consoleErrors'],
+    ['pageErrors', 'pageErrors'],
+    ['cspViolations', 'cspViolations'],
+    ['networkFailures', 'networkFailures'],
+  ]) {
+    const max = Number(step[name]);
+    if (Number.isFinite(max)) {
+      counterChecks.push({ id: name, name, kind: 'counter', counter: code, max: Math.max(0, max), expected: `不超过 ${Math.max(0, max)}` });
+    }
+  }
+
+  return { domChecks, counterChecks, expressionCheck };
+}
+
+async function runAssertChecks(session, spec, frameId) {
+  const raw = spec.domChecks.length > 0
+    ? await session.eval(buildAssertExpression(spec.domChecks), { frameId })
+    : {};
+  const checks = [];
+
+  for (const check of spec.domChecks) {
+    const value = raw[check.id];
+    if (check.kind === 'count') {
+      const actual = Number(value) || 0;
+      const { eq, min, max } = check.rules;
+      const ok = (eq === undefined || actual === eq)
+        && (min === undefined || actual >= min)
+        && (max === undefined || actual <= max);
+      checks.push({ name: check.name, expected: describeCount(check.rules), actual, ok });
+      continue;
+    }
+    const ok = value === true;
+    checks.push({
+      name: check.name,
+      expected: check.expected,
+      actual: ok ? '成立' : '不成立',
+      ok,
+    });
+  }
+
+  if (spec.expressionCheck) {
+    const value = await session.eval(spec.expressionCheck.source, {
+      awaitPromise: spec.expressionCheck.awaitPromise,
+      frameId,
+    }).catch((error) => ({ __error: error.message }));
+    const errored = value !== null && typeof value === 'object' && '__error' in value;
+    const ok = !errored && Boolean(value);
+    checks.push({
+      name: 'expression',
+      expected: '为真',
+      actual: errored ? `求值失败：${value.__error}` : ok ? '为真' : '为假',
+      ok,
+    });
+  }
+
+  for (const check of spec.counterChecks) {
+    const actual = Number(session.counters?.[check.counter] ?? 0);
+    checks.push({ name: check.name, expected: check.expected, actual, ok: actual <= check.max });
+  }
+
+  return checks;
+}
+
+function buildAssertExpression(checks) {
+  const lines = [
+    'const body = document.body;',
+    'const text = body ? body.innerText : "";',
+    'const out = {};',
+  ];
+  for (const check of checks) {
+    const key = JSON.stringify(check.id);
+    if (check.kind === 'text') lines.push(`out[${key}] = text.includes(${JSON.stringify(check.value)});`);
+    else if (check.kind === 'absent') lines.push(`out[${key}] = !text.includes(${JSON.stringify(check.value)});`);
+    else if (check.kind === 'selector') lines.push(`out[${key}] = Boolean(document.querySelector(${JSON.stringify(check.value)}));`);
+    else if (check.kind === 'count') lines.push(`out[${key}] = document.querySelectorAll(${JSON.stringify(check.selector)}).length;`);
+    else if (check.kind === 'url') lines.push(`out[${key}] = location.href.includes(${JSON.stringify(check.value)});`);
+    else if (check.kind === 'urlRegex') lines.push(`out[${key}] = new RegExp(${JSON.stringify(check.value)}).test(location.href);`);
+    else if (check.kind === 'title') lines.push(`out[${key}] = document.title.includes(${JSON.stringify(check.value)});`);
+  }
+  lines.push('return out;');
+  return `(() => {\n${lines.join('\n')}\n})()`;
+}
+
+function describeCount({ eq, min, max }) {
+  if (eq !== undefined) return `= ${eq}`;
+  if (min !== undefined && max !== undefined) return `${min}..${max}`;
+  if (min !== undefined) return `>= ${min}`;
+  return `<= ${max}`;
 }
 
 /**

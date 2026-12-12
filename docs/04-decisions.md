@@ -389,6 +389,16 @@
 - **清理**：`out/` 是评审/构建脚手架，指纹证据迁到 `docs/evidence/fingerprint/`（不进 npm 包），其余删除；`.ipsenav/` 是运行期数据（含真实登录 Cookie），只清 `cleanup` 能清的部分，不入库、不发布。
 - **状态**：已定（2026-12-06）。发布步骤见 [14-release.md](14-release.md)。
 
+### D41 · 断言与诊断进动作层，不做测试框架
+
+- **背景**：另一个 LLM 拿 Ipsenav 对照 Playwright e2e 时提了四条：没有断言层/CI 入口、init script 注不进、没有移动端视口仿真、文案定位都回 `matches:10~11`。
+- **核对**：init script 本来就能注（`script.add`），页面 `console.error` 与未捕获异常本来就有（`state.console` / `state.errors`）；真正缺的是浏览器级日志（CDP `Log` 域：CSP 违规、被拦请求），以及"这些事实怎么变成判定"。`matches` 那一条是**报数口径**问题：它数的是"innerText 含这段字的元素数"，祖先容器也算，所以一个按钮也报 10——不是定位能力差。
+- **决策**：`act` 增加 `assert`（条件不成立抛 `ASSERTION_FAILED`，带逐条 expected / actual）与 `devtools`（console / logs / network / clear）；插件增加 `ipsenav_devtools`。README / skill 只描述"能判定"，不宣称能替代 Playwright。
+- **为什么不做测试框架**：断言是"页面应该是什么样"的声明，放在动作序列里就能同时服务 agent 与 CI（CLI 失败即非零退出）；再往上做 runner、用例树、报告，就是另一个产品，且与 R4（Playwright 不进热路径）冲突。
+- **为什么不做 UA 预设**：移动端预设只给几何 + touch。换 UA 而不换 Client Hints 会造出比"不换"更假的指纹；需要时让调用方显式传 `userAgent`，并由它自己承担一致性。
+- **文案定位的修正**：`matches` 改成去重后的不同目标数；多目标回 `candidates`（含可直接当 `selector` 的 `path`），不再用祖先容器的数量当"歧义提示"。
+- **状态**：已定（2026-12-12，核心 0.23.0 / 插件 0.12.0）。
+
 ---
 
 ## 已否决

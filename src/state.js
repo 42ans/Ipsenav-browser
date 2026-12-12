@@ -31,6 +31,10 @@ export async function getState(session) {
     recording: session.recordStatus(),
     console: session.consoleLogs.slice(-20),
     errors: (session.pageErrors ?? []).slice(-10),
+    /** 浏览器级日志（CSP 违规 / 被拦请求）：console 里看不到，但它们同样让页面坏掉。 */
+    logs: (session.logEntries ?? []).slice(-5),
+    /** 诊断计数；断言与"这轮有没有新问题"看它。clear 见 ipsenav_devtools。 */
+    counts: { ...(session.counters ?? {}) },
   };
 }
 

@@ -44,7 +44,7 @@
 | `reload` / `back` / `forward` | — | |
 | `tab.list` / `tab.switch` / `tab.open` / `tab.close` | `targetId` | 以 CDP target id 为准，不以 URL 猜测 |
 | `frame.select` | `frameId` 或索引 | iframe 内操作的入口 |
-| `viewport.set` | `width`、`height`、`dpr` | 可能触发 `resize` 事件 |
+| `viewport.set` | `width`、`height`、`dpr`；或 `device` 预设；`mobile`、`touch`、`maxTouchPoints`、`userAgent`；`reset: true` | 可能触发 `resize` 事件。`device`：`iphone-13` / `iphone-se` / `pixel-5` / `ipad-mini`（几何 + touch，**不带 UA**）；`mobile: true` 时视图宽度按页面 viewport meta 决定（没有 meta 时是 980） |
 | `device.set` | UA、touch、locale、timezone、geolocation、colorScheme | 设备模拟；部分需 CDP `Emulation.*` |
 | `permission.grant` | `origin`、`permissions` | |
 | `download.set` | `behavior`、`directory` | |
@@ -59,6 +59,17 @@
 | `observe` | `level: "outline" \| "compact" \| "focus" \| "cursor" \| "semantic" \| "brief" \| "thumb" \| "region" \| "ocr"`；`focus`、`task`、`mode`、`limit`、`offset`、`depth`、`fresh`、`ocr`、`lang`、`base`、`maxChars` | 默认 `outline`；给 `focus` 且未给 `level` 时自动 `focus`；`focus` 语法与 `brief` 见下 |
 | `screenshot` | `format`（png / jpeg）、`quality`、`fullPage`、`selector`、`clip`、`scale`、`saveTo` | 落盘用；细节见「截图与录屏（v0.19）」 |
 | `events.subscribe` | `topics: ["navigation","network","console","dialog","download"]` | 可选；默认可不订阅 |
+
+### 判定与诊断（v0.23）
+
+| 原语 | 参数 | 说明 |
+|---|---|---|
+| `assert` | `text`、`absent`、`selector`、`count: {selector, eq\|min\|max}`、`url`、`urlRegex`、`title`、`expression`、`consoleErrors`、`pageErrors`、`cspViolations`、`networkFailures`；`timeout`、`interval` | 条件全部成立才通过；否则抛 `ASSERTION_FAILED`，`extra.checks` 带每条的 `expected` / `actual`。计数类条件默认是"不超过 N"。给了 `timeout` 就轮询到成立 |
+| `devtools` | `action: "summary" \| "console" \| "logs" \| "network" \| "clear"`；`source`、`level`、`limit` | 控制台、未捕获异常、浏览器级日志（CSP 违规 / 被拦请求）、失败与进行中的请求；`clear` 把缓冲与计数归零 |
+
+- 计数来自会话级计数器（`consoleErrors` / `pageErrors` / `cspViolations` / `networkFailures`），只增不减，`devtools clear` 归零。
+- 浏览器级日志走 CDP `Log` 域：CSP 违规、被拦请求、弃用警告**不会**出现在页面 `console.*` 里，`eval` 也读不到。
+- `assert` 在 CLI 下失败会让 `act` 非零退出，所以同一条动作序列既能给 agent 用，也能当 CI 的判定入口；Ipsenav 不提供断言框架，断言就是这一步。
 
 ### 渐进式披露（v0.10）
 
@@ -145,7 +156,9 @@ observe({ level: "brief", task: "这个页面是做什么的？", mode: "auto" |
 | `{"text": "登录"}` | 优先"包含该文本、可见、可交互"的控件（按钮/链接/输入框等）；没有控件才退回最小可见元素 |
 | `{"point": [x, y]}` | 顶层视口坐标（CSS 像素）。用于 Canvas / 跨域 iframe（OOPIF）/ 封闭 shadow DOM 里 DOM 定位不到的控件；写成 `x`/`y` 会报 `INVALID_ARGUMENT` |
 
-`locate` 只解析不动作，返回 `{x, y, box, matches, covered}`。
+`locate` 只解析不动作，返回 `{x, y, box, matches, covered, candidates?}`。
+
+`matches` 是**去重后的不同目标数**，不是"innerText 里含这段字的元素数"：祖先容器的文本也包含目标字，全算进来会让一个按钮报出十个匹配。文案命中多个目标时结果带 `candidates`（最多 5 条：`tag` / `role` / `text` / `path` / `box`），`path` 是可直接当 `selector` 用的 CSS 路径——同名控件靠它区分，不用再猜。
 
 `click` / `fill` 的结果带 `matches`（>1 才出现）、`covered`（命中点被遮挡才出现）与 `hint`（一段可直接照做的下一步）。`hint` 覆盖：文本点到非交互元素、点击点被覆盖、按文本/角色/选择器多匹配。模型看到 `hint` 应重新 `observe({level:"compact"})` 用 ref，而不是转去 `eval` 里点 DOM。
 
@@ -218,6 +231,8 @@ observe({ level: "brief", task: "这个页面是做什么的？", mode: "auto" |
 | `script.list` | — | 返回 `{identifier, worldName, bytes, addedAt, preview}` |
 
 RPC：`eval`、`script.add`、`script.remove`、`script.list`。CLI：`ipsenav eval --url … --expr … [--world …]`。
+
+诊断另有一条只读 RPC `devtools`（v0.23）：`{action: "summary"|"console"|"logs"|"network"|"clear", source?, level?, limit?}`，返回控制台、未捕获异常、浏览器级日志、失败/进行中请求与计数。
 
 ## 扩展（v0.9）
 
@@ -481,6 +496,7 @@ RPC：`eval`、`script.add`、`script.remove`、`script.list`。CLI：`ipsenav e
 | `SESSION_LOST` | 浏览器已断开（崩溃/被杀），或恢复失败 | `recovered:true` 时直接重发上次调用；否则看 `recoveryError`，必要时显式 `session.recover` |
 | `TARGET_NOT_FOUND` | 选择器/角色+名字/文本没有匹配到可见元素 | 重新 `observe` 或换定位方式 |
 | `TARGET_AMBIGUOUS` | 多匹配且 `strict: true` | 加 `selector` 收窄，或 `strict: false` 取第一个 |
+| `ASSERTION_FAILED` | `assert` 的条件不成立（`checks` 里有逐条 expected/actual） | 看失败的 `name` 与 `actual`：页面还没渲染完就给 `timeout`，确实坏了就修页面/流程 |
 | `LLM_ERROR` | LLM 请求失败/返回空内容 | 检查端点/模型；brief 会降级为摘录 |
 | `PROFILE_BUSY` | 同名持久 profile 已被另一个会话占用 | 换一个 `--profile`；确认对方进程已死后重试（锁会自动接管） |
 | `SECRET_MISSING` | `fill({secret})` 引用的凭据不存在 | 先用 `vault set <name>` 写入，或改用 `text` |

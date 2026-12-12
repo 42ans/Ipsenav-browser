@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="script-src 'none'; img-src 'none'" />
+    <title>Ipsenav CSP</title>
+  </head>
+  <body>
+    <h1>CSP 页面</h1>
+    <script>window.__inlineRan = true;</script>
+    <img src="./missing.png" alt="缺失图片" />
+    <script src="./does-not-exist.js"></script>
+    <p>正文仍然可读</p>
+  </body>
+</html>

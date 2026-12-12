@@ -37,6 +37,21 @@ function describeNavigationError(errorText, url) {
   return hint ? `导航失败：${errorText}（${hint}）：${url}` : `导航失败：${errorText}`;
 }
 
+/**
+ * 移动端设备预设：只给几何与输入特性（视口 / DPR / touch）。
+ *
+ * 故意不带 UA：UA 覆盖会与 Client Hints（sec-ch-ua*）打架，半套移动端指纹比不换更假。
+ * 服务端也要看到移动端时，再显式传 userAgent，自己承担一致性。
+ */
+const DEVICE_PRESETS = {
+  'iphone-13': { width: 390, height: 844, dpr: 3, mobile: true, touch: true, maxTouchPoints: 5 },
+  'iphone-se': { width: 375, height: 667, dpr: 2, mobile: true, touch: true, maxTouchPoints: 5 },
+  'pixel-5': { width: 393, height: 851, dpr: 2.75, mobile: true, touch: true, maxTouchPoints: 5 },
+  'ipad-mini': { width: 768, height: 1024, dpr: 2, mobile: true, touch: true, maxTouchPoints: 5 },
+};
+
+const emptyCounters = () => ({ consoleErrors: 0, pageErrors: 0, cspViolations: 0, networkFailures: 0 });
+
 /** 整页截图的硬上限：单边 16384 px、总面积 64M px（再大 Chrome 会直接失败）。 */
 const MAX_CAPTURE_SIDE = 16384;
 const MAX_CAPTURE_PIXELS = 64_000_000;
@@ -198,6 +213,8 @@ export class Session {
     this.recoverAttempts = 2;
     /** 用户显式设过的视口，恢复后要重放（null 表示没设过）。 */
     this.viewportOverride = null;
+    /** 显式设过的 UA；reset 时要清掉，否则移动端 UA 会漏到下一个场景。 */
+    this.uaOverride = null;
     this.initScripts = [];
     this.windowId = null;
     this.pendingFileChooser = null;
@@ -213,6 +230,16 @@ export class Session {
     this.downloads = [];
     this.downloadDir = null;
     this.consoleLogs = [];
+    /**
+     * 浏览器级日志（CDP Log 域）：CSP 违规、被拦的请求、弃用警告只走这里，
+     * 页面里 console.* 拿不到。devtools 工具读它，断言用它数 CSP 违规。
+     */
+    this.logEntries = [];
+    /** 诊断计数：只增不减（clear 时归零）。断言判断"这一轮有没有新问题"靠它。 */
+    this.counters = { consoleErrors: 0, pageErrors: 0, cspViolations: 0, networkFailures: 0 };
+    /** 进行中的请求 requestId → {url, method, type}，失败时用它补 URL。 */
+    this.pendingRequests = new Map();
+    this.failedRequests = [];
     this.network = { inflight: 0, lastActivityAt: 0, enabled: false };
     this.refs = new Map();
     this.snapshots = new Map();
@@ -318,6 +345,30 @@ export class Session {
 
     await this.send('Runtime.enable');
 
+    // 浏览器级日志：CSP 违规、被拦的请求、弃用警告只出现在 Log 域，页面里 eval 拿不到。
+    await this.send('Log.enable').catch(() => {});
+    this.cdp.on('Log.entryAdded', (params, sessionId) => {
+      if (sessionId && sessionId !== this.pageSession) return;
+      const entry = params.entry ?? {};
+      const item = {
+        source: entry.source ?? 'other',
+        level: entry.level ?? 'info',
+        text: String(entry.text ?? '').slice(0, 1000),
+        url: entry.url ?? null,
+        line: entry.lineNumber ?? null,
+      };
+      if (this.logEntries.length >= 300) this.logEntries.shift();
+      this.logEntries.push(item);
+      // CSP 违规在 Chrome 里是 source=security 的 Log 条目（"Refused to..."），不是页面异常。
+      if (item.source === 'security' || /content security policy|\bcsp\b/i.test(item.text)) {
+        this.counters.cspViolations += 1;
+      }
+    });
+
+    // 网络常开：失败请求与进行中的请求都是"页面到底发生了什么"的一部分。
+    await this.send('Network.enable').catch(() => {});
+    this.network.enabled = true;
+
     // 启动时命令行带的 about:blank 也是一个标签，收掉它，保证"一个会话一个可见标签"。
     await this.#closeStartupTabs();
 
@@ -381,6 +432,7 @@ export class Session {
       const text = (params.args ?? []).map((a) => a.value ?? a.description ?? '').join(' ');
       if (this.consoleLogs.length >= 200) this.consoleLogs.shift();
       this.consoleLogs.push({ type: params.type, text });
+      if (params.type === 'error') this.counters.consoleErrors += 1;
       this.#logEvent('console', { level: params.type, text: text.slice(0, 500) });
     });
     // 页面异常同样是"发生了什么"的一部分：宿主拿不到它会以为一切正常。
@@ -391,23 +443,46 @@ export class Session {
       this.pageErrors = this.pageErrors ?? [];
       if (this.pageErrors.length >= 50) this.pageErrors.shift();
       this.pageErrors.push({ text: String(text).split('\n')[0], url: details.url ?? null, line: details.lineNumber ?? null });
+      this.counters.pageErrors += 1;
       this.#logEvent('error', { message: String(text).split('\n')[0], url: details.url ?? null });
     });
     this.cdp.on('Network.requestWillBeSent', (params, sessionId) => {
       if (sessionId && sessionId !== this.pageSession) return;
       this.network.inflight += 1;
       this.network.lastActivityAt = nowUs();
+      this.pendingRequests.set(params.requestId, {
+        url: params.request?.url ?? null,
+        method: params.request?.method ?? null,
+        type: params.type ?? null,
+      });
+      if (this.pendingRequests.size > 200) {
+        this.pendingRequests.delete(this.pendingRequests.keys().next().value);
+      }
       this.#logEvent('network', { phase: 'request', url: params.request?.url ?? null, method: params.request?.method ?? null, type: params.type ?? null });
     });
     this.cdp.on('Network.loadingFinished', (params, sessionId) => {
       if (sessionId && sessionId !== this.pageSession) return;
       this.network.inflight = Math.max(0, this.network.inflight - 1);
       this.network.lastActivityAt = nowUs();
+      this.pendingRequests.delete(params.requestId);
     });
     this.cdp.on('Network.loadingFailed', (params, sessionId) => {
       if (sessionId && sessionId !== this.pageSession) return;
       this.network.inflight = Math.max(0, this.network.inflight - 1);
       this.network.lastActivityAt = nowUs();
+      const pending = this.pendingRequests.get(params.requestId) ?? null;
+      this.pendingRequests.delete(params.requestId);
+      const item = {
+        url: pending?.url ?? null,
+        type: params.type ?? pending?.type ?? null,
+        error: params.errorText ?? null,
+      };
+      if (item.url) {
+        if (this.failedRequests.length >= 100) this.failedRequests.shift();
+        this.failedRequests.push(item);
+        // 导航被打断（ERR_ABORTED）是正常操作，不算失败；其余才计入。
+        if (params.errorText !== 'net::ERR_ABORTED') this.counters.networkFailures += 1;
+      }
       this.#logEvent('network', { phase: 'failed', error: params.errorText ?? null, type: params.type ?? null });
     });
 
@@ -1133,28 +1208,90 @@ export class Session {
   }
 
   /**
-   * 改视口尺寸/DPR（走 Emulation.setDeviceMetricsOverride）。
+   * 改视口尺寸 / DPR / 移动端形态（走 Emulation.setDeviceMetricsOverride）。
+   *
+   * `device` 是预设名（见 DEVICE_PRESETS），会给全 width/height/dpr/mobile/touch；
+   * 显式字段覆盖预设。移动端会一并开 touch 模拟，否则 pointer:coarse、touch 事件、
+   * 滑动这些场景在页面侧看不到。
    * 注意：这是设备模拟，会触发 resize；不影响真实窗口大小。
    */
-  async setViewport({ width, height, dpr = 1, reset = false } = {}) {
+  async setViewport({ width, height, dpr, mobile, touch, maxTouchPoints, userAgent, device, reset = false } = {}) {
     if (reset) {
       await this.send('Emulation.clearDeviceMetricsOverride');
+      await this.send('Emulation.setTouchEmulationEnabled', { enabled: false }).catch(() => {});
+      await this.send('Emulation.setEmitTouchEventsForMouse', { enabled: false }).catch(() => {});
+      if (this.uaOverride) {
+        await this.send('Emulation.setUserAgentOverride', { userAgent: '' }).catch(() => {});
+        this.uaOverride = null;
+      }
       this.viewportOverride = null;
+      // 无头没有真实窗口可退：清掉覆盖后回到启动时的基础视口，别留下窗口的原始尺寸。
+      if (this.mode === 'headless') {
+        await this.send('Emulation.setDeviceMetricsOverride', {
+          width: this.width,
+          height: this.height,
+          deviceScaleFactor: 1,
+          mobile: false,
+        }).catch(() => {});
+      }
       return { ...(await this.#refreshViewport()), reset: true };
     }
-    const w = Math.round(Number(width));
-    const h = Math.round(Number(height));
-    if (!Number.isFinite(w) || !Number.isFinite(h) || w < 50 || h < 50) {
-      throw new IpsenavError(Codes.INVALID_ARGUMENT, 'viewport.set 需要 width/height（最小 50）');
+
+    const preset = device ? DEVICE_PRESETS[String(device).toLowerCase()] : null;
+    if (device && !preset) {
+      throw new IpsenavError(
+        Codes.INVALID_ARGUMENT,
+        `未知设备预设「${device}」；可用：${Object.keys(DEVICE_PRESETS).join(' / ')}`,
+      );
     }
+
+    const w = Math.round(Number(preset?.width ?? width));
+    const h = Math.round(Number(preset?.height ?? height));
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w < 50 || h < 50) {
+      throw new IpsenavError(Codes.INVALID_ARGUMENT, 'viewport.set 需要 width/height（最小 50），或给 device 预设');
+    }
+    const scale = Number(preset?.dpr ?? dpr ?? 1);
+    const dprValue = Number.isFinite(scale) && scale > 0 ? Number(scale.toFixed(2)) : 1;
+    const isMobile = Boolean(preset?.mobile ?? mobile);
+    const useTouch = Boolean(preset?.touch ?? touch ?? isMobile);
+    const points = Math.max(1, Math.round(Number(preset?.maxTouchPoints ?? maxTouchPoints ?? 5)));
+
     await this.send('Emulation.setDeviceMetricsOverride', {
       width: w,
       height: h,
-      deviceScaleFactor: Number(dpr) > 0 ? Number(dpr) : 1,
-      mobile: false,
+      deviceScaleFactor: dprValue,
+      mobile: isMobile,
+      screenWidth: w,
+      screenHeight: h,
     });
-    this.viewportOverride = { width: w, height: h, dpr: Number(dpr) > 0 ? Number(dpr) : 1 };
-    return { ...(await this.#refreshViewport()), reset: false };
+    await this.send('Emulation.setTouchEmulationEnabled', { enabled: useTouch, maxTouchPoints: points }).catch(() => {});
+    // 只在 touch 场景把鼠标事件翻成触摸：桌面场景翻会让 click 变成 touchstart，
+    // 页面若只监听 mouseenter 之类会表现异常。
+    await this.send('Emulation.setEmitTouchEventsForMouse', {
+      enabled: useTouch,
+      configuration: 'mobile',
+    }).catch(() => {});
+
+    if (typeof userAgent === 'string' && userAgent) {
+      await this.send('Emulation.setUserAgentOverride', { userAgent }).catch(() => {});
+      this.uaOverride = userAgent;
+    }
+
+    this.viewportOverride = {
+      width: w,
+      height: h,
+      dpr: dprValue,
+      mobile: isMobile,
+      touch: useTouch,
+      userAgent: this.uaOverride ?? null,
+    };
+    return {
+      ...(await this.#refreshViewport()),
+      reset: false,
+      mobile: isMobile,
+      touch: useTouch,
+      device: preset ? String(device).toLowerCase() : null,
+    };
   }
 
   #nextLoad(timeout) {
@@ -1328,8 +1465,54 @@ export class Session {
   }
 
   /**
+   * 开发者工具面：控制台、浏览器级日志、网络失败。
+   * `clear` 把计数与缓冲一起归零，让"接下来这几步有没有新错误"可判定。
+   */
+  async devtools({ action = 'summary', source, level, limit = 20 } = {}) {
+    await this.ensureAlive();
+    const cap = Math.min(200, Math.max(1, Number(limit) || 20));
+
+    if (action === 'clear') {
+      this.consoleLogs = [];
+      this.logEntries = [];
+      this.failedRequests = [];
+      this.pendingRequests.clear();
+      this.pageErrors = [];
+      this.counters = emptyCounters();
+      return { cleared: true, counts: emptyCounters() };
+    }
+
+    const counts = { ...this.counters };
+    if (action === 'console') {
+      return { console: this.consoleLogs.slice(-cap), errors: (this.pageErrors ?? []).slice(-cap), counts };
+    }
+    if (action === 'logs') {
+      let logs = this.logEntries;
+      if (source) logs = logs.filter((entry) => entry.source === source);
+      if (level) logs = logs.filter((entry) => entry.level === level);
+      return { logs: logs.slice(-cap), counts };
+    }
+    if (action === 'network') {
+      return {
+        failed: this.failedRequests.slice(-cap),
+        pending: [...this.pendingRequests.values()].slice(0, cap),
+        counts,
+      };
+    }
+    const brief = Math.min(cap, 5);
+    return {
+      counts,
+      console: this.consoleLogs.slice(-brief),
+      logs: this.logEntries.slice(-brief),
+      failed: this.failedRequests.slice(-brief),
+      pending: this.pendingRequests.size,
+    };
+  }
+
+  /**
    * 订阅事件主题（navigation / network / console / dialog / download）。
-   * network 需要 Network.enable，第一次订阅时懒加载，避免不订阅也吃网络回声。
+   * Network 在网络常开的会话里已经启用（见 #init），这里的 enable 只是兜底；
+   * 事件环仍然只写订阅过的主题，避免不订阅也被网络回声填满。
    */
   async subscribe(topics = ['network']) {
     await this.ensureAlive();

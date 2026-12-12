@@ -54,6 +54,16 @@ v0.19.0 新增——**截图落盘 + 录屏**（DSH 插件补 `ipsenav_screensho
 
 原因：系统 Chrome 137+ 移除了 `--load-extension`，只能走运行时 `Extensions.loadUnpacked`（Chrome 158 + `--enable-unsafe-extension-debugging` 实测可用），见 D34。
 
+v0.23.0 新增——**判定与诊断：`assert` / `devtools` / 移动端视口 / 文案候选**（插件 0.12.0）：
+
+| 项 | 内容 | 实测（本机） |
+|---|---|---|
+| 断言 | `act {op:"assert"}`：`text` / `absent` / `selector` / `count:{selector,eq\|min\|max}` / `url` / `urlRegex` / `title` / `expression` + 计数上限 `consoleErrors` / `pageErrors` / `cspViolations` / `networkFailures`；`timeout` 轮询；失败抛 `ASSERTION_FAILED`，`checks` 带逐条 expected / actual | 成立用例通过并回报 4 条检查；不成立报 `ASSERTION_FAILED` 且 `failed.length===1`；CLI 下非零退出 |
+| 开发者工具 | `ipsenav_devtools`：`console` / `logs`（CDP `Log` 域：CSP 违规、被拦请求、弃用警告）/ `network`（失败 + 进行中）/ `clear`；`state` 增加 `logs` 与 `counts` | CSP 页面（`script-src 'none'`）：`cspViolations≥1`、`logs` 里有 `security` 条目；`clear` 后四个计数归零；缺失图片进 `failed` |
+| 移动端 | `viewport.set` 支持 `device`（`iphone-13` / `iphone-se` / `pixel-5` / `ipad-mini`）、`mobile` / `touch` / `userAgent`；`reset` 回基础视口 | `iphone-13`：`innerWidth 390`、`maxTouchPoints 5`、`pointer:coarse true`；无 viewport meta 的页面布局宽度是 980（Chrome 规则），已在手册写明 |
+| 文案定位 | `matches` 改成"去重后的不同目标数"（祖先容器不再计入）；多目标时回 `candidates`（`tag` / `role` / `text` / `path` / `box`），`path` 可直接当 `selector` | 同页一个「发布」→ `matches:1`（修复前报 4）；三个「引用」→ `matches:3` + 3 条候选，按 `path` 点中指定那一个 |
+| 脚本 | `.ipsenav` 脚本允许 `assert` / `devtools` 步骤；空 `assert` 在保存时被拦下 | 纯函数测试 17 项全过；插件工具数 12 → 13 |
+
 v0.22.0 拆包——**`ipsenav-browser-core` + `dsh-plugin-ipsenav-browser`**：根目录是核心包（浏览器引擎、CLI、RPC 与测试），`plugins/dsh-plugin-ipsenav-browser/` 是 DSH 适配层；插件通过 `repo` 设置或 `IPSENAV_DSH_REPO` 指向核心 checkout。DSH 显示名由 `locale/zh.json` / `locale/en.json` 的 `meta.title` 提供（Ipsenav 浏览器 / Ipsenav Browser），`package.json` 的 `./locale/*.json` 导出必须保留。`test/dsh-plugin.test.js` 增加包名、显示名和导出断言。
 
 v0.21.2 补——**`clip` 数组语法糖**：`[x, y, width, height]` 与 `{x, y, width, height}` 等价。插件工具 schema 一直写的是数组（模型也按数组调用），但 CLI 的 `normalizeClip` 之前只读对象，导致 `INVALID_ARGUMENT`；现在两种写法都归一化成对象，报错文案也同时列出两种形式。`test/media.test.js` 新增 1 项，全量 **190 项**。
