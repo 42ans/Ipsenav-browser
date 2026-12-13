@@ -54,8 +54,8 @@ npm pack --pack-destination "$env:TEMP\rel"
 gh release create v0.23.0 "$env:TEMP\rel\*.tgz" --title "Ipsenav 0.23.0" --notes-file notes.md
 
 # 4. npm：先 core 后插件，必须在各自包目录里跑
-npm publish --userconfig "$env:TEMP\ipsenav-npmrc"
-cd plugins/dsh-plugin-ipsenav-browser && npm publish --userconfig "$env:TEMP\ipsenav-npmrc" && cd -
+npm publish                       # EOTP 时见下面的 2FA 说明
+cd plugins/dsh-plugin-ipsenav-browser && npm publish && cd -
 
 # 5. 验产物（不要只看发布提示）
 npm view <pkg> dist-tags.latest
@@ -65,9 +65,10 @@ npm view <pkg> dist.tarball     # 这个 URL 要能下载
 node market/build.mjs && node market/build.mjs --check
 ```
 
-发布账号与凭据在本机（不写进仓库）：GitHub `42ans`（`gh` 已登录）、npm `42ans`（发布需要 2FA 或带 Bypass 2FA 的
-granular token，token 在 `%TEMP%\npm-token.txt`、临时 npmrc 在 `%TEMP%\ipsenav-npmrc`）。详细步骤与坑见
-[`docs/14-release.md`](docs/14-release.md)。
+发布账号与凭据在本机（不写进仓库）：GitHub `42ans`（`gh` 已登录）、npm `42ans`（登录态在 `%USERPROFILE%\.npmrc`）。
+账号 2FA 是**安全密钥**，终端里没有 6 位码可敲：`npm publish` 会返回 `EOTP`，按
+[14-release 第五节第 0 小节](docs/14-release.md) 用 `--json` 取出 `authUrl` / `doneUrl`，浏览器确认后拿一次性
+token 再 `npm publish --otp=<token>`。token 一次性，两个包要两轮；`202` 是异步处理不是失败，等 `dist-tags` 变化再判断。
 
 ## 铁律
 

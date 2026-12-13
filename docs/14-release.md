@@ -57,9 +57,9 @@ git status --short                   # 确认没有把 .ipsenav/ 、out/ 、node
 
 `npm pack --dry-run` 要看到的关键项：
 
-- 根包：**79 文件 / 约 190 KB**；有 `src/`、`fixtures/`、`extensions/`、`scripts/`、`runtime.json`、`README.md`、`LICENSE`；
+- 根包：**82 文件 / 约 202 KB**；有 `src/`、`fixtures/`、`extensions/`、`scripts/`、`runtime.json`、`README.md`、`LICENSE`；
   **没有** `docs/`（整个目录不发布）、`.ipsenav/`、`test/`。README 里的文档链接已改成 GitHub 绝对 URL，npm 页面上点得开。
-- 插件包：**26 文件 / 约 56 KB**；有 `index.js`、`client.js`、`cordis.patch.yml`、`locale/{zh,en}.json`、`icon.svg`、`skills/`；
+- 插件包：**27 文件 / 约 76 KB**；有 `index.js`、`client.js`、`cordis.patch.yml`、`locale/{zh,en}.json`、`icon.svg`、`skills/`；
   **没有** `package-lock.json`、`node_modules/`。
 
 ## 四、GitHub
@@ -123,13 +123,27 @@ npm i -g ./ipsenav-browser-core-0.22.0.tgz
 ### 0. 先登录
 
 ```bash
-npm login        # 浏览器授权或填 token
-npm whoami       # 必须打印你的用户名；报 ENEEDAUTH 就是没登录
+npm login --auth-type=web   # 浏览器里授权；2FA 在这一步用掉
+npm whoami                  # 必须打印你的用户名；报 ENEEDAUTH 就是没登录
 ```
 
-本机当前状态（2026-12-06 实测）：`registry.npmjs.org` 可达（开了 VPN 后 `/-/ping` 200），
-三个包名 `ipsenav-browser-core`、`dsh-plugin-ipsenav-browser`、`ipsenav` 都返回 404，**可用**；
-但 `npm whoami` 仍是 `ENEEDAUTH`，所以发布只差登录这一步。
+开了 2FA 之后 `npm publish` 属于 write，要“证明你在场”。**安全密钥 / Windows Hello PIN 没法在终端里敲
+6 位码**，所以走 npm 的浏览器授权流程：
+
+1. `npm publish` 首次返回 `EOTP`，响应体里带 `authUrl` 与 `doneUrl`。用 `npm publish --json` 才能原样看到
+   这两个 URL——普通错误输出会把 `authId` 打成 `***`；
+2. 打开 `authUrl`，用安全密钥确认；
+3. 轮询 `doneUrl`（`GET`，带 `Authorization: Bearer <npm token>`）：`202` 表示还没确认，按 `retry-after`
+   等下一次；`200` 时返回 `{ token }`，把这个 token 当 `--otp` 用——`npm publish --otp=<token>`。
+
+这个 token **一次性**：发完 core，发插件要再走一轮。`--otp` 传 6 位码那条路只对 TOTP 应用有效，安全密钥用不了。
+
+`npm publish` 返回 `202 Your package is being processed` 不是失败，是异步处理：版本要过几分钟才在 registry
+可见，这期间重复发布会得到 `409 Conflict - Cannot publish over previously staged version`。等
+`npm view <pkg> dist-tags.latest` 变成新版本再判断，别急着重发。
+
+实测（2026-12-13，账号 `42ans`，安全密钥 2FA）：上面三步走完，core 与插件都发成功，线上 tarball 的
+`dist.integrity` 与本地 `npm pack` 完全一致。
 
 ### 1. 先发 core（根目录）
 
@@ -262,7 +276,7 @@ market/
   build.mjs           刷新版本用；不进 npm 包
 ```
 
-`market/` 不在根 `package.json` 的 `files` 里，所以不进 npm 包（`npm pack --dry-run` 仍是 79 文件）。
+`market/` 不在根 `package.json` 的 `files` 里，所以不进 npm 包（`npm pack --dry-run` 仍是 82 文件）。
 
 ### 2. 这份索引写了什么
 
@@ -276,13 +290,13 @@ market/
 | `versions[].publishTimestamp` | Unix **秒** | 整数秒，不是毫秒 |
 | `versions[].engines.dsh` | `>=0.2.2-rc.5 <0.3.0` | 与插件 `package.json` 的 `engines.dsh` 一致；安装时 DSH 会再查一次 |
 
-列了 `0.10.1` 与 `0.10.0` 两个版本，旧版也能一键装；npm 上的 `0.0.0-stage` 是占位版本，不列。
+列了 `0.12.0`、`0.10.1` 与 `0.10.0` 三个版本，旧版也能一键装；npm 上的 `0.0.0-stage` 是占位版本，不列。
 
 排序键（`github_stars`、`npm_weekly_downloads`）故意没声明：只有一个插件时默认的「发布时间」排序够用，
 而这两个数字会过期，写上去等于挂一个越来越不准的数。插件多了再声明不迟。
 
 验过：拿上面两个 URL 分别喂给 `parseMarketIndex`，都通过；`icon` 解析成同目录的绝对地址，
-安装参数是 `dsh-plugin-ipsenav-browser@0.10.1`。
+安装参数是 `dsh-plugin-ipsenav-browser@0.12.0`。
 
 ### 3. 发版之后刷一次
 
@@ -311,7 +325,7 @@ jsDelivr 有缓存，刚推上去可能还是旧的，别急着怀疑写错。
 
 1. 打开 DSH **插件**页，在「实验性插件」里打开**自定义插件索引**。
 2. 「已安装」旁边出现**发现**，点「添加索引源」，填上面那个 URL。
-3. 搜 `Ipsenav`，确认框里核对来源是 npm 包 `dsh-plugin-ipsenav-browser@0.10.1`，再点安装。
+3. 搜 `Ipsenav`，确认框里核对来源是 npm 包 `dsh-plugin-ipsenav-browser@0.12.0`，再点安装。
 
 ## 八、不要上传的东西
 
@@ -358,11 +372,12 @@ git tag -a v0.22.0 -m "ipsenav-browser-core 0.22.0" && git push origin v0.22.0
 npm pack && cd plugins/dsh-plugin-ipsenav-browser && npm pack && cd -
 #   把两个 tgz 拖进 Release
 
-# 2. npm（先登录）
-npm login && npm whoami
+# 2. npm（先登录；安全密钥 2FA 的授权流程见第五节第 0 小节）
+npm login --auth-type=web
+npm whoami
 npm publish                                                   # core，根目录
 cd plugins/dsh-plugin-ipsenav-browser && npm publish && cd -      # 插件
-npm view dsh-plugin-ipsenav-browser dist-tags.latest              # 0.10.0 且 tarball 能下
+npm view dsh-plugin-ipsenav-browser dist-tags.latest              # 0.12.0 且 tarball 能下
 
 # 3. 插件市场（仓库满 1 天后）
 #   fork awesome-dsh-plugin/awesome-dsh-plugin，加 data/plugins/42ans__Ipsenav-browser--plugins-dsh-plugin-ipsenav-browser.yml

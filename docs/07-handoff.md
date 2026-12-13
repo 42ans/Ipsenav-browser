@@ -8,6 +8,8 @@
 
 当前状态：**MVP 可运行（v0.23.0，零依赖）**。`src/` 是可执行实现，`docs/` 仍在描述长期方向；两者不一致时，先看 [mvp.md](mvp.md) 的实测，再谈设计。
 
+> v0.23.0 / 插件 0.12.0（2026-12-13）：**断言层 + 开发者工具 + 移动端视口 + 文本定位重写 + 换行即回车**——`act` 新增 `assert`（失败 `ASSERTION_FAILED`，CLI 非零退出就是 CI 入口，D41）与 `devtools`（`console` / `logs` / `network` / `clear`）；`session` 补 `setViewport`（`device` 预设 `iphone-13` / `iphone-se` / `pixel-5` / `ipad-mini`，给视口 + DPR + touch，UA 仍由调用方决定）；`resolveText` 重写，修正 `matches` 的计数语义，多命中时返回 `candidates`（含可直接用的 `selector`），不再猜一个。打字层：`text` 里的真换行发一次完整的 `rawKeyDown → char → keyUp`，`fill "搜索词\n"` 一步完成“填 + 提交”，结果多给 `lines` / `enters`；**本层不做二次转义**（`text` 已是 JSON 解码后的明文，`C:\temp` 就是字面反斜杠），skill §4 与 `ipsenav_act` 描述都点名提醒。插件工具 **9 → 13**（`ipsenav_webfetch` / `ipsenav_search` / `ipsenav_script` / `ipsenav_devtools`），脚本层同步支持 `assert` / `devtools`。`bin` 改为规范化后的 `src/cli.js`，发布时不再触发 npm 的规范化警告。测试 **216 项**（208 过 / 3 项并发争用失败 / 5 跳过；三个失败项单跑 21/21 全过）。已发 npm（core 0.23.0 / 插件 0.12.0）、tag + Release 带两个 tgz 附件、`market/index.json` 刷到 0.12.0；npm 2FA 是安全密钥，发布走浏览器授权换一次性 token，见 [14-release.md](14-release.md) 第五节第 0 小节。
+
 > 对外化（2026-12-06）：**README 改成对外口径 + 新增 `AGENTS.md`**——README 去掉内部版本演进日志、决策编号、文档地图与「推荐阅读顺序」，只留「是什么 / 能力 / 安装 / 快速开始 / 源码结构 / 要求 / 边界 / 术语 / 许可」；`docs/` 与仓库一并公开，但两者都不许出现本机路径、用户名、真实邮箱（已复查）。给 AI 与协作者的一页说明放进仓库根的 `AGENTS.md`（结构、约定、版本与发布、铁律、文档地图），交接细节仍以本文为准。版本升到 core **0.22.1** / 插件 **0.10.1**（README 变了，重发一次让 npm 页面同步）。
 
 > 插件索引（2026-12-06）：`market/index.json` + `market/icons/ipsenav.svg` 已按 DSH 的 format 1 写好并验过
