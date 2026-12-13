@@ -25,7 +25,7 @@
     "human-like"
   ],
   "bin": {
-    "ipsenav": "./src/cli.js"
+    "ipsenav": "src/cli.js"
   },
   "engines": {
     "node": ">=22"
