@@ -39,7 +39,7 @@ export const EXTRACT_MODES = new Set(['fields', 'table', 'links', 'text'])
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/
 const PARAM_PATTERN = /^[a-z][A-Za-z0-9_]{0,31}$/
-const TEMPLATE_PATTERN = /\{\{\s*([A-Za-z0-9_-]+)(?::(enc))?\s*\}\}/g
+const TEMPLATE_PATTERN = /\{\{\s*([A-Za-z0-9_-]+)(?::(enc|plus))?\s*\}\}/g
 
 /** 解析/校验失败：带稳定 code，让模型知道是改名、改格式还是补参数。 */
 export class ScriptError extends Error {
@@ -293,7 +293,10 @@ export function resolveParams(script, provided = {}) {
   return values
 }
 
-/** 把 `{{name}}` / `{{name:enc}}` 换成参数值；递归处理字符串、数组、对象。 */
+/**
+ * 把 `{{name}}` / `{{name:enc}}` / `{{name:plus}}` 换成参数值；递归处理字符串、数组、对象。
+ * `plus` 与 URLSearchParams 一样把空格写成 `+`：Bing 查询参数用这种形式更稳。
+ */
 export function renderTemplate(value, params) {
   if (typeof value === 'string') {
     return value.replace(TEMPLATE_PATTERN, (match, name, filter) => {
@@ -301,7 +304,9 @@ export function renderTemplate(value, params) {
         throw new ScriptError(`模板引用了未知参数 ${match}`, 'SCRIPT_TEMPLATE_UNKNOWN')
       }
       const text = params[name] === undefined || params[name] === null ? '' : String(params[name])
-      return filter === 'enc' ? encodeURIComponent(text) : text
+      if (filter === 'enc') return encodeURIComponent(text)
+      if (filter === 'plus') return encodeURIComponent(text).replace(/%20/g, '+')
+      return text
     })
   }
   if (Array.isArray(value)) return value.map((item) => renderTemplate(item, params))

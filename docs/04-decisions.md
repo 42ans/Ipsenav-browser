@@ -383,7 +383,7 @@
 - **决策**：源码放 GitHub（仓库根就是 core，插件在其子目录）；两个包分别发 npm ——先 `ipsenav-browser-core`，再 `dsh-plugin-ipsenav-browser`；可选做一个静态插件索引给 DSH 的「发现」标签页。插件去掉 `private`、补 `engines.dsh` 与 core 依赖，从"本机专用"改成"能装"。
 - **理由**：`dsh plugin add` 认 npm、tarball、git 三种来源；npm 是唯一"装完即用、不需要构建授权"的路径。插件原先靠硬编码 `<repo>` 找核心，别人装上必然失败；把 core 声明成依赖并优先从 `node_modules` 解析，才可能被别人装成功。
 - **顺序**：core 必须先发——插件的 `dependencies` 指向 `ipsenav-browser-core@^0.22.0`，反过来装会解析失败。
-- **兼容边界**：`engines.dsh` 写 `>=0.2.2-rc.5 <0.3.0`，按 DSH 文档的语义在安装和 profile 启动时检查；0.3.0 之后需要重新验证并更新范围，不能默认兼容。
+- **兼容边界**：当时 `engines.dsh` 写 `>=0.2.2-rc.5 <0.3.0`，按 DSH 文档的语义在安装和 profile 启动时检查。**2026-12-16 更新**：已在 DSH 0.3.0-rc.3 实测，范围改为 `^0.3.0-rc.3`（见 D42）；上文是 0.2.x 时的原始记录。
 - **索引**：DSH 不内置任何索引源，也没有第三方提交入口。要做就是自己写 `index.json`（format 1）+ `icons/`，放静态主机（GitHub Pages 等），用户打开实验性「自定义插件索引」后填 URL。`publishTimestamp` 取 npm 发布时间（Unix 秒），`engines.dsh` 与包内保持一致。
 - **不做**：不上架 Chrome Web Store（`extensions/login-export` 是可选辅助，加载解压目录即可）；不发 Docker 镜像、不做独立官网。
 - **清理**：`out/` 是评审/构建脚手架，指纹证据迁到 `docs/evidence/fingerprint/`（不进 npm 包），其余删除；`.ipsenav/` 是运行期数据（含真实登录 Cookie），只清 `cleanup` 能清的部分，不入库、不发布。
@@ -398,6 +398,15 @@
 - **为什么不做 UA 预设**：移动端预设只给几何 + touch。换 UA 而不换 Client Hints 会造出比"不换"更假的指纹；需要时让调用方显式传 `userAgent`，并由它自己承担一致性。
 - **文案定位的修正**：`matches` 改成去重后的不同目标数；多目标回 `candidates`（含可直接当 `selector` 的 `path`），不再用祖先容器的数量当"歧义提示"。
 - **状态**：已定（2026-12-12，核心 0.23.0 / 插件 0.12.0）。
+
+### D42 · 修复 `ipsenav_search`，适配 DSH 0.3
+
+- **背景**：`ipsenav_search` 的 `auto` 经常从 Bing 一路回退到所有引擎，用户侧看到连续超时或空结果。
+- **根因**：旧 URL 对查询做了 `encodeURIComponent`（空格是 `%20`）又给 Bing 加 `count`，会让 Bing 误解或改写多词查询；只有一次 `innerText` 读取，既可能早于新结果渲染，也会在 `content-visibility` 下读空；不可达引擎排在顺序里，会逐个吃满导航超时。旧的 `waitFor` 选择器还可能命中上一次导航留下的 DOM。
+- **决定**：搜索逻辑拆到纯 ESM 的 `search.js`，每次运行时独立保存健康度。`auto` 只按 **bing → chinaso → brave → duckduckgo → ecosia → google** 尝试；URL 用 `URLSearchParams`，Bing 只带 `q`、不带 `count`；用 `textContent` 读结果，导航后每 200ms 读一次、最多等 3 秒；失败冷却 10 分钟，成功的引擎下次排第一；显式 `engine` 只试一个。全部失败时返回每个引擎的分类原因。工作脚本另补 `{{param:plus}}`，直接拼 Bing URL 时把空格编码成 `+`。
+- **DSH 兼容**：插件 `engines.dsh` 从 `>=0.2.2-rc.5 <0.3.0` 改为 `^0.3.0-rc.3`。在 DSH 0.3.0-rc.3 实测：13 个工具、随包 skill、设置槽与 volatile 重建均正常；DSH 的兼容检查包含预发布版本，旧范围会接受 rc.3，但会拒绝 0.3.0 正式版，因此不能继续沿用。
+- **验证**：修复后原截图里的中文壁纸查询经 `auto → bing` 返回 9 条相关结果，后续查询约 0.8 秒；显式 `chinaso` 也返回 3 条新闻结果。本次网络里 `brave`、`duckduckgo` 超时，`google` 连接被重置，`ecosia` 重定向到 Bing 首页；Brave 与 Ecosia 的解析器按公开页面结构编写，未取得真实结果页，尚未端到端验证。单元测试新增 `test/search.test.js` 9 项；全量 225 项（首轮 212 过 / 8 项浏览器启动超时、录屏帧数与 OCR 可用性失败 / 5 跳过）。失败文件串行重跑后原失败用例都通过；串行重跑里另有一条 `PROFILE_BUSY` 用例失败，`test/recovery.test.js` 单跑 9/9 通过。
+- **状态**：已实现（2026-12-16，插件 0.13.0，未发布；核心 0.23.0 未改）。
 
 ---
 

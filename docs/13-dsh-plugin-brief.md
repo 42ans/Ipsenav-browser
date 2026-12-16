@@ -12,7 +12,9 @@
 >
 > **2026-12-02 更新（插件 0.6.0）**：工具已到 **9 个**——新增 `ipsenav_extension`（`list`/`install`/`remove`，目录 / `.zip` / `.crx` / 32 位 Web Store ID），让模型能给**会话浏览器**装扩展；第一次装会重开一次会话以启用运行时扩展，之后不再重开，装过的扩展在会话重开时自动重装。实测见第 13 节。此前：**2026-12-02 更新（插件 0.5.0）**——新增 `ipsenav_screenshot`（视口/整页/元素/裁剪，落盘回路径）与 `ipsenav_record`（`start`/`stop`/`status`，录成带正确时长的 `.webm`）；录屏在同一个浏览器的**离屏窗口**里用 WebCodecs 编码，不新增可见标签、不抢焦点；实现与实测见 D33 和 [03-contract.md](03-contract.md) 的「截图与录屏（v0.19）」。登录链路（D32 的可见无痕窗口）未改动。
 
-## 1. 第一版状态（2026-12-01，历史快照；最新见顶部更新与第 13–15 节）
+> **2026-12-16 更新（插件 0.13.0，未发布）**：适配 DSH 0.3.0-rc.3，并修复 `ipsenav_search` 的编码、结果读取、轮询与回退顺序；引擎白名单固定为 bing / chinaso / brave / duckduckgo / ecosia / google。详见第 20 节与 D42。
+
+## 1. 第一版状态（2026-12-01，历史快照；最新见顶部更新与第 13–20 节）
 
 | 项 | 值 |
 |---|---|
@@ -375,3 +377,16 @@ plugins/dsh-plugin-ipsenav-browser/
 | 脚本 | `SCRIPT_OPS` 增加 `assert` / `devtools`；空 assert 保存时被拦下；`.ipsenav` 脚本因此能自带成功判据 |
 | 打字 | `key.text` / `fill` 的 `text` 是已经解码的明文，本层**不再解析反斜杠**（`C:\temp` 就是反斜杠加 `temp`，二次转义会把路径/正则/代码改坏）；真换行按一次完整回车（单行输入框提交、textarea 换行、contenteditable 换段），一次 `fill` 就能"填完按回车"。Skill 里明确写了"不要在这里再写转义"与字面对照 |
 | 测试 | 新增 `test/diagnostics.test.js`（6 项）、`test/typing.test.js`（5 项）与脚本校验 1 项；`test/dsh-plugin.test.js` 工具数 12 → 13；全量 **216 项**（见 [mvp.md](mvp.md)） |
+
+## 20. 实施记录（2026-12-16：DSH 0.3 兼容 + 搜索修复，插件 0.13.0 未发布）
+
+| 项 | 结果 |
+|---|---|
+| DSH 兼容 | `engines.dsh` 从 `>=0.2.2-rc.5 <0.3.0` 改为 `^0.3.0-rc.3`。旧范围按含预发布语义会接受 0.3.0-rc.3，但会拒绝 0.3.0 正式版；新范围接受 0.3.0 预发布与 0.3.x、不包含 0.4。只在 0.3.0-rc.3 上做了实际加载验证，正式版尚未发布 |
+| DSH 实测 | 0.3.0-rc.3 下 Host Tool.listTools 有全部 13 个 `ipsenav_*`，随包 skill 能加载，Client `plugins.row.config` 槽位 active，五个设置字段仍是 volatile；`plugin_manager` 触发真实重建后工具可调用 |
+| 引擎 | `search.js` 只保留 bing / chinaso / brave / duckduckgo / ecosia / google；`auto` 按这个顺序回退，显式 `engine` 只试指定的一个 |
+| URL 与读取 | URL 用 `URLSearchParams` 构造；Bing 只带 `q`、不带 `count`，空格为 `+`。页面表达式用 `textContent`，导航后每 200ms 轮询一次、最多 3 秒；不再用可能命中旧 DOM 的 `waitFor` |
+| 回退 | 失败引擎冷却 10 分钟，上次成功的引擎下次排第一；全部失败时抛 `SEARCH_UNAVAILABLE`，`attempts` 中逐项给出引擎、结果数或错误与耗时 |
+| 脚本 | 模板新增 `{{param:plus}}`，把空格编码成 `+`；直接拼 Bing URL 用 `plus`。`enc` 仍做标准 URL 编码（空格 `%20`） |
+| 真实调用 | 原截图里的中文壁纸查询经 `auto → bing` 返回 9 条相关结果，后续查询约 0.8 秒；显式 `chinaso` 返回 3 条结果。本次网络里 brave / duckduckgo 超时、google 连接被重置、ecosia 重定向到 Bing 首页；brave / ecosia 的解析器未取得真实结果页，未做端到端验证 |
+| 测试 | 新增 `test/search.test.js` 9 项与脚本 `plus` 断言；全量 **225 项**（首轮 212 通过 / 8 项浏览器启动超时、录屏帧数与 OCR 可用性失败 / 5 跳过），无搜索相关失败。失败文件串行重跑后原失败用例都通过，`test/recovery.test.js` 单跑 9/9 通过 |

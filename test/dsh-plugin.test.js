@@ -45,6 +45,7 @@ test('可发布：插件不设 private、声明 engines.dsh，并锁定同版本
 
   assert.equal(manifest.private, undefined, 'private 会让 npm publish 与 DSH 索引都跳过它')
   assert.ok(manifest.engines?.dsh, '没有 engines.dsh 时 DSH 只能退回检查 @deepseek-ai/dsh* peer')
+  assert.equal(manifest.engines.dsh, '^0.3.0-rc.3', '接受 DSH 0.3.0-rc.3 与 0.3.x，不接受 0.4')
   assert.ok(manifest.engines?.node)
   // core 必须已发布，否则装插件时解析不到依赖：依赖范围跟着核心版本走。
   assert.equal(manifest.dependencies?.['ipsenav-browser-core'], `^${core.version}`)

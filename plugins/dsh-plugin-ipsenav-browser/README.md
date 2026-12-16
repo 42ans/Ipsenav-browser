@@ -15,7 +15,7 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
 ```
 
 - 插件把 `ipsenav-browser-core` 声明为自己的依赖，会一起装下来，不用另外 clone 仓库或填路径。
-- 要求 DSH `>=0.2.2-rc.5 <0.3.0`（`engines.dsh`）、Node `>=22`。版本不符时 `dsh plugin` 会拒绝安装或激活，而不是装完崩溃。
+- 要求 DSH `^0.3.0-rc.3`（`engines.dsh`）、Node `>=22`。这个范围接受 0.3.0-rc.3 及其后的 0.3.x，不包含 0.4；已在 DSH 0.3.0-rc.3 上实测加载。版本不符时 `dsh plugin` 会拒绝安装或激活，而不是装完崩溃。
 - 第一次打开浏览器时，core 把固定版本的 Chromium 下载到状态目录（约 210MB），之后复用；离线或需要指定构建见 core 的 README。
 - 从源码 checkout 安装：`dsh plugin --profile <profile> add ./plugins/dsh-plugin-ipsenav-browser`，此时插件按 `<core>/plugins/dsh-plugin-ipsenav-browser/` 的位置向上找到同一个仓库的 core。
 - 目录安装是 `link:`，不装依赖；装 `.tgz` 或从 npm 装会解析 `dependencies`，所以 `ipsenav-browser-core` 必须先发布，否则安装期就失败。
@@ -27,7 +27,7 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
 | 工具 | 作用 |
 |---|---|
 | `ipsenav_webfetch` | 一次调用打开网页，只回 `focus` 命中的节点（网页抓取工具的浏览器版；`focus` 必填） |
-| `ipsenav_search` | 真实浏览器搜索：bing / 中国搜索 / duckduckgo / yandex / google；`auto` 按可达性回退并记住能用的引擎 |
+| `ipsenav_search` | 真实浏览器搜索：bing / 中国搜索 / brave / duckduckgo / ecosia / google；`auto` 按顺序回退并记住上次成功的引擎 |
 | `ipsenav_script` | 工作区 `.ipsenav/` 里的可复用脚本：`list` / `run` / `save` / `show` / `remove` |
 | `ipsenav_state` | 当前 URL、标签、加载状态、对话框、下载、录屏状态；带 `counts`（控制台错误 / 页面异常 / CSP 违规 / 网络失败） |
 | `ipsenav_devtools` | 开发者工具面：`console`（含未捕获异常）/ `logs`（浏览器级日志：CSP 违规、被拦请求、弃用警告）/ `network`（失败与进行中请求）/ `clear`（清零计数） |
@@ -44,16 +44,16 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
 
 - `ipsenav_webfetch {url, focus}`：打开网页，只返回 `focus` 命中的节点。`focus` **必填**——说清"要页面里的什么"（正则源码，或 `{role|text|all|any|not}` 对象），不整页转储。要整页正文用 `ipsenav_extract {mode:"text"}`。
 - `ipsenav_search {query, engine?}`：在真实浏览器里搜，返回 title / url / snippet。
-- `engine:"auto"` 按可达性顺序试 **bing → 中国搜索 → yandex → duckduckgo → google**：跳过刚失败的引擎（冷却 10 分钟），并记住上次成功的那个，下次直接用它。
-- 可达性（大陆网络实测 2026-12）：`bing`（会跳 `cn.bing.com`）和 `chinaso` 通；`duckduckgo` 连接被重置、`yandex` 给验证码、`google` 连不上。默认不要指定 `google`。
-- 引擎改版导致解析不到结果时，工具会报"没有解析到结果"并自动换下一个；也可以直接用 `ipsenav_webfetch` 打开结果页读。
+- `engine:"auto"` 按 **bing → 中国搜索 → brave → duckduckgo → ecosia → google** 的顺序尝试。失败过的引擎 10 分钟内先跳过（全部都在冷却时仍按原顺序重试），上次成功的引擎下次排第一。
+- 验证时所在网络（大陆，2026-12）的结果：`bing`（会跳到 `cn.bing.com`）和 `chinaso` 能返回结果；`brave`、`duckduckgo` 连接超时，`ecosia` 被重定向到 Bing 首页，`google` 连接被重置。其他网络的可用性不同，别把它当成普适结论；指定 `engine` 时只尝试该引擎。
+- Bing 只带 `q`、不带 `count`（带 `count` 会把多词查询改写坏），查询用 `+` 分隔空格，结果从页面 `textContent` 读取。`limit` 只是上限，Bing 默认一页约 10 条。Brave / Ecosia 的解析器按公开页面结构编写，本次网络没拿到真实结果页，尚未端到端验证；解析不到或打不开时，`auto` 会换下一个引擎。
 
 ## 工作区脚本
 
 重复的多步流程可以存成脚本，下次一条 `run` 跑完，不用每次重放。
 
 - 位置：工作区根目录下的 `.ipsenav/`（`.Ipsenav` 也认；往下最多两层，跳过 `profiles/`、`extensions/`、`tmp/`、`downloads/` 这些运行态目录和点开头的目录），后缀 `*.ipsenav` 或 `*.json`。
-- 格式：`{description, params, steps, extract?}`。`steps` 就是 `ipsenav_act` 的动作原语，字符串里 `{{q}}` 换参数、`{{q:enc}}` 做 URL 编码；`extract` 在步骤全部成功后自动执行一次 `ipsenav_extract`。
+- 格式：`{description, params, steps, extract?}`。`steps` 就是 `ipsenav_act` 的动作原语，字符串里 `{{q}}` 原样换参数、`{{q:enc}}` 做 URL 编码（空格为 `%20`）、`{{q:plus}}` 把空格编码成 `+`（Bing 查询参数用这种形式）；`extract` 在步骤全部成功后自动执行一次 `ipsenav_extract`。
 - 一个文件放一个脚本，或 `{"scripts": {"名字": {…}}}`，或顶层直接写"名字→脚本"的映射。
 - `ipsenav_script {action:"save"}` 会先校验 op 名、参数引用、名字和体积；坏脚本不会写盘，也不影响同目录里的好脚本。
 - 步骤里可以写 `{"op":"assert", …}` 与 `{"op":"devtools","action":"clear"}`：脚本自带成功判据，失败时 `run` 直接报 `ASSERTION_FAILED`。

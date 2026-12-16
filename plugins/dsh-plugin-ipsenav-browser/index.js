@@ -42,6 +42,7 @@ import {
   summarizeScript,
   validateScript,
 } from './scripts.js'
+import { createSearch } from './search.js'
 
 export const name = 'ipsenav-browser'
 export const inject = ['tools']
@@ -156,94 +157,6 @@ const RESERVED_SCRIPT_FILES = new Set(['vault.json', 'ipsenav-login.json', 'stat
 const SCRIPT_SKIP_DIRS = new Set(['profiles', 'extensions', 'tmp', 'downloads', 'node_modules', '.git'])
 
 const SCRIPT_SCAN_DEPTH = 2
-
-/**
- * 搜索引擎。`ready` 是结果容器的选择器（等它出现，比 networkIdle 靠谱：
- * bing / chinaso 都有常驻轮询，永远不空闲）；`expression` 在页面隔离世界里
- * 读 DOM，返回 `[{title,url,snippet}]` 的 JSON。
- */
-function bingExpression(limit) {
-  return `(() => { const out = []; for (const li of document.querySelectorAll('#b_results > li.b_algo')) { `
-    + `const a = li.querySelector('h2 a'); if (!a) continue; `
-    + `const p = li.querySelector('.b_caption p, [class*="lineclamp"]'); `
-    + `out.push({ title: (a.innerText || '').trim().slice(0, 200), url: a.href, snippet: ((p && p.innerText) || '').trim().slice(0, 300) }); `
-    + `if (out.length >= ${limit}) break; } return JSON.stringify(out); })()`
-}
-
-function chinasoExpression(limit) {
-  return `(() => { const out = []; for (const li of document.querySelectorAll('.search-list .list')) { `
-    + `const a = li.querySelector('a.common-title'); if (!a) continue; const c = li.querySelector('.container'); `
-    + `out.push({ title: (a.innerText || '').trim().slice(0, 200), url: a.href, `
-    + `snippet: ((c && c.innerText) || '').replace(/\\s+/g, ' ').trim().slice(0, 300) }); `
-    + `if (out.length >= ${limit}) break; } return JSON.stringify(out); })()`
-}
-
-function duckduckgoExpression(limit) {
-  return `(() => { const out = []; for (const r of document.querySelectorAll('.result')) { `
-    + `const a = r.querySelector('a.result__a'); if (!a) continue; const s = r.querySelector('.result__snippet'); `
-    + `out.push({ title: (a.innerText || '').trim().slice(0, 200), url: a.href, snippet: ((s && s.innerText) || '').trim().slice(0, 300) }); `
-    + `if (out.length >= ${limit}) break; } return JSON.stringify(out); })()`
-}
-
-function yandexExpression(limit) {
-  return `(() => { const out = []; for (const r of document.querySelectorAll('li.serp-item, .serp-item')) { `
-    + `const a = r.querySelector('.OrganicTitle a, a.OrganicTitle-Link, a.Link_theme_normal'); if (!a) continue; `
-    + `const s = r.querySelector('.OrganicTextContentSpan, .TextContainer'); `
-    + `out.push({ title: (a.innerText || '').trim().slice(0, 200), url: a.href, snippet: ((s && s.innerText) || '').trim().slice(0, 300) }); `
-    + `if (out.length >= ${limit}) break; } return JSON.stringify(out); })()`
-}
-
-function googleExpression(limit) {
-  return `(() => { const out = []; const seen = new Set(); for (const h of document.querySelectorAll('#rso h3, #search h3')) { `
-    + `const a = h.closest('a'); if (!a || !a.href || seen.has(a.href)) continue; seen.add(a.href); `
-    + `const box = h.closest('div.g, div.MjjYud, div[data-sokoban-container]') || a.parentElement; `
-    + `const s = box && box.querySelector('.VwiC3b, .IsZvec, [data-sncf]'); `
-    + `out.push({ title: (h.innerText || '').trim().slice(0, 200), url: a.href, snippet: ((s && s.innerText) || '').trim().slice(0, 300) }); `
-    + `if (out.length >= ${limit}) break; } return JSON.stringify(out); })()`
-}
-
-const SEARCH_ENGINES = {
-  bing: {
-    label: 'Bing',
-    url: (query, limit) => `https://www.bing.com/search?q=${query}&count=${Math.min(50, limit + 5)}`,
-    ready: '#b_results > li.b_algo',
-    expression: bingExpression,
-  },
-  chinaso: {
-    label: '中国搜索',
-    url: (query) => `https://www.chinaso.com/newssearch/all/allResults?q=${query}`,
-    ready: '.search-list .list, .no-result',
-    expression: chinasoExpression,
-  },
-  duckduckgo: {
-    label: 'DuckDuckGo',
-    url: (query) => `https://html.duckduckgo.com/html/?q=${query}`,
-    ready: '.result, .no-results',
-    expression: duckduckgoExpression,
-  },
-  yandex: {
-    label: 'Yandex',
-    url: (query) => `https://yandex.com/search/?text=${query}`,
-    ready: 'li.serp-item, .serp-item, .CheckboxCaptcha',
-    expression: yandexExpression,
-  },
-  google: {
-    label: 'Google',
-    url: (query, limit) => `https://www.google.com/search?q=${query}&num=${Math.min(30, limit + 2)}`,
-    ready: '#rso, #search',
-    expression: googleExpression,
-  },
-}
-
-/**
- * `engine:"auto"` 的尝试顺序：按"从中国大陆网络出发的可达性"排。
- * 实测：bing 通（会跳 cn.bing.com）、chinaso 通；duckduckgo 连接被重置、
- * yandex 返回验证码、google 直接连不上（CDP 30s 超时），所以放后面。
- */
-const AUTO_ENGINES = ['bing', 'chinaso', 'yandex', 'duckduckgo', 'google']
-
-/** 一个引擎刚失败过就先跳过它，别让每次搜索都重吃一遍超时。 */
-const ENGINE_COOLDOWN_MS = 10 * 60 * 1000
 
 function clampInt(value, min, max, fallback) {
   const number = Number(value)
@@ -957,113 +870,7 @@ function createRuntime(options) {
    * ipsenav_search：多引擎搜索 + 可达性回退
    * ------------------------------------------------------------------ */
 
-  /** 引擎健康度：最近失败过的先跳过；记住上次成功的引擎，下次直接用它。 */
-  const engineHealth = new Map()
-  let preferredEngine = null
-
-  function engineCooling(id, now = Date.now()) {
-    const failedAt = engineHealth.get(id)
-    return typeof failedAt === 'number' && now - failedAt < ENGINE_COOLDOWN_MS
-  }
-
-  function autoEngineOrder() {
-    const now = Date.now()
-    const healthy = AUTO_ENGINES.filter((id) => !engineCooling(id, now))
-    const pool = healthy.length > 0 ? healthy : AUTO_ENGINES
-    if (preferredEngine && pool.includes(preferredEngine) && preferredEngine !== 'google') {
-      return [preferredEngine, ...pool.filter((id) => id !== preferredEngine)]
-    }
-    return pool
-  }
-
-  async function runSearch(id, query, limit) {
-    const engine = SEARCH_ENGINES[id]
-    const url = engine.url(encodeURIComponent(query), limit)
-    // google 在这台机器上连不上时 CDP 要耗 30s：给它一个更短的导航预算。
-    const navTimeout = id === 'google' ? 6000 : 12000
-    let navigated
-    try {
-      navigated = await request('act', { steps: [{ op: 'navigate', url, timeout: navTimeout }] })
-    } catch (error) {
-      throw Object.assign(new Error(`打不开：${error?.message ?? error}`), { code: 'SEARCH_BLOCKED' })
-    }
-    if (!navigated.ok) {
-      const message = navigated.steps?.find((step) => step.ok === false)?.error?.message ?? '导航失败'
-      throw Object.assign(new Error(`打不开：${message}`), { code: 'SEARCH_BLOCKED' })
-    }
-    // 结果容器出现就继续；等不到也读一次（有的引擎首屏就渲染完了）。
-    await request('act', {
-      steps: [{ op: 'waitFor', selector: engine.ready, timeout: 6000 }],
-      stopOnError: false,
-    }).catch(() => {})
-    let evaluated
-    try {
-      evaluated = await request('act', {
-        steps: [{ op: 'eval', expression: engine.expression(limit), world: 'isolated' }],
-      })
-    } catch (error) {
-      throw Object.assign(new Error(`读不到结果：${error?.message ?? error}`), { code: 'SEARCH_EMPTY' })
-    }
-    const raw = evaluated.steps?.find((step) => step.op === 'eval')?.value
-    let results = []
-    try {
-      results = JSON.parse(raw)
-    } catch {
-      results = []
-    }
-    if (!Array.isArray(results)) results = []
-    const seen = new Set()
-    results = results
-      .filter((item) => item && typeof item.url === 'string' && item.url && /^https?:/i.test(item.url))
-      .filter((item) => {
-        if (seen.has(item.url)) return false
-        seen.add(item.url)
-        return true
-      })
-      .slice(0, limit)
-      .map((item) => ({
-        title: String(item.title ?? '').trim(),
-        url: item.url,
-        snippet: String(item.snippet ?? '').trim(),
-      }))
-    if (results.length === 0) {
-      throw Object.assign(new Error('没有解析到结果'), { code: 'SEARCH_EMPTY' })
-    }
-    return { url: evaluated.steps?.[0]?.checkpoint?.url ?? url, results }
-  }
-
-  async function search(args = {}) {
-    const query = typeof args.query === 'string' ? args.query.trim() : ''
-    if (!query) throw invalid('search 需要 query')
-    const limit = clampInt(args.limit ?? 10, 1, 20, 10)
-    const requested = typeof args.engine === 'string' && args.engine.trim()
-      ? args.engine.trim().toLowerCase()
-      : 'auto'
-    if (requested !== 'auto' && !SEARCH_ENGINES[requested]) {
-      throw invalid(`engine 只能是 auto / ${Object.keys(SEARCH_ENGINES).join(' / ')}`)
-    }
-    const order = requested === 'auto' ? autoEngineOrder() : [requested]
-    const attempts = []
-    for (const id of order) {
-      const startedAt = Date.now()
-      try {
-        const hit = await runSearch(id, query, limit)
-        engineHealth.delete(id)
-        preferredEngine = id
-        attempts.push({ engine: id, ok: true, results: hit.results.length, ms: Date.now() - startedAt })
-        return { query, engine: id, url: hit.url, results: hit.results, attempts }
-      } catch (error) {
-        const message = error?.message ?? String(error)
-        attempts.push({ engine: id, ok: false, error: message, ms: Date.now() - startedAt })
-        if (error?.code === 'SEARCH_BLOCKED' || error?.code === 'SEARCH_EMPTY') engineHealth.set(id, Date.now())
-      }
-    }
-    const detail = attempts.map((attempt) => `${attempt.engine}：${attempt.error ?? '空结果'}`).join('；')
-    throw Object.assign(
-      new Error(`所有引擎都没给出结果（${detail}）。可指定 engine，或用 ipsenav_webfetch 直接打开结果页。`),
-      { code: 'SEARCH_UNAVAILABLE' },
-    )
-  }
+  const { search } = createSearch({ request })
 
   /* ------------------------------------------------------------------ *
    * ipsenav_script：工作区 `.ipsenav/` 里的可复用脚本
@@ -1089,7 +896,7 @@ function createRuntime(options) {
         errors,
         hint: scripts.length === 0
           ? '还没有脚本。用 ipsenav_script {action:"save", name:"my-flow", definition:{description, params, steps, extract}} 存一个；'
-            + 'steps 是 ipsenav_act 的动作原语，字符串里可以用 {{param}} / {{param:enc}}。格式见 skill ipsenav-browser。'
+            + 'steps 是 ipsenav_act 的动作原语，字符串里可以用 {{param}} / {{param:enc}} / {{param:plus}}（空格编码成 +，供 Bing 查询参数）。格式见 skill ipsenav-browser。'
           : `工作区里有 ${scripts.length} 个脚本；ipsenav_script {action:"run", name:"…", params:{…}} 直接跑。`,
       }
     }
@@ -1223,9 +1030,10 @@ function createRuntime(options) {
         name: 'ipsenav_search',
         description:
           'Search the web through a real browser and return title / url / snippet. '
-          + 'Engines: bing (default; reachable from mainland China), chinaso (中国搜索, Chinese news), duckduckgo, yandex, google. '
-          + '`engine:"auto"` tries them in reachability order, skips engines that just failed, and remembers the one that worked; '
-          + 'duckduckgo / yandex / google are often blocked or captcha-walled — pass an explicit engine only when the user asks for it. '
+          + 'Engines: bing, chinaso (中国搜索, Chinese news), brave, duckduckgo, ecosia, google. '
+          + '`engine:"auto"` tries them in fallback order, skips engines that just failed, and remembers the one that worked; '
+          + 'bing and chinaso are the most reachable from mainland China; brave / duckduckgo / ecosia / google may be blocked, '
+          + 'redirected, or captcha-walled there — pass an explicit engine only when the user asks for it. '
           + 'Use it when web_search is blocked, empty, or you need what a browser sees. '
           + 'Then open a result with ipsenav_webfetch. Playbook: skill "ipsenav-browser".',
         parameters: {
@@ -1235,8 +1043,8 @@ function createRuntime(options) {
             query: { type: 'string', description: 'Search query; Chinese is fine.' },
             engine: {
               type: 'string',
-              enum: ['auto', 'bing', 'chinaso', 'duckduckgo', 'yandex', 'google'],
-              description: 'Which engine to use; default auto (reachability order, with fallback).',
+              enum: ['auto', 'bing', 'chinaso', 'brave', 'duckduckgo', 'ecosia', 'google'],
+              description: 'Which engine to use; default auto (fallback order, with per-engine cooldown).',
             },
             limit: { type: 'integer', description: 'Maximum results (1-20, default 10).' },
           },
@@ -1251,7 +1059,8 @@ function createRuntime(options) {
           'Saved browser scripts in this workspace\'s `.ipsenav/` directory (files `*.ipsenav` / `*.json`). '
           + '`list` shows them, `run` executes one with params, `save` writes a new one, `show` / `remove` inspect or delete. '
           + 'A script is JSON `{description, params, steps, extract?}`: `steps` are ipsenav_act primitives, and any string may use '
-          + '`{{param}}` or `{{param:enc}}` (URL-encoded). Use a script when the same multi-step flow repeats — one call instead of many, '
+          + '`{{param}}`, `{{param:enc}}` (URL-encoded), or `{{param:plus}}` (spaces as `+`, for Bing query strings). '
+          + 'Use a script when the same multi-step flow repeats — one call instead of many, '
           + 'and the next session can read it too. Format and examples: skill "ipsenav-browser".',
         parameters: {
           type: 'object',

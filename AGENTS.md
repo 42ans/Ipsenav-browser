@@ -39,7 +39,7 @@ node src/cli.js demo              # 轨迹点击 + 填表（隔离桌面）
 
 ## 版本与发布
 
-当前：core `0.23.0`、插件 `0.12.0`。两者版本独立演进；插件的 `dependencies` 必须等于 `^<core 版本>`，测试会拦。
+当前：core `0.23.0`、插件 `0.13.0`（本地版本，未发布）。两者版本独立演进；插件的 `dependencies` 必须等于 `^<core 版本>`，测试会拦。
 
 ```bash
 # 1. 自检
@@ -49,7 +49,7 @@ node --test && npm pack --dry-run
 
 # 3. GitHub：tag + Release（附件用 npm pack 产物）
 git tag -a v0.23.0 -m "ipsenav-browser-core 0.23.0" && git push origin v0.23.0
-git tag -a "dsh-plugin-ipsenav-browser@0.12.0" -m "插件 0.12.0" && git push origin "dsh-plugin-ipsenav-browser@0.12.0"
+git tag -a "dsh-plugin-ipsenav-browser@0.13.0" -m "插件 0.13.0" && git push origin "dsh-plugin-ipsenav-browser@0.13.0"
 npm pack --pack-destination "$env:TEMP\rel"
 gh release create v0.23.0 "$env:TEMP\rel\*.tgz" --title "Ipsenav 0.23.0" --notes-file notes.md
 

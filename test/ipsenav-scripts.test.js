@@ -107,9 +107,11 @@ test('参数：必填、默认值、类型收窄、多余参数', () => {
   assert.throws(() => resolveParams(script, { q: 'x', limit: 'many' }), /需要数字/)
 })
 
-test('模板：原样替换、URL 编码、嵌套对象', () => {
+test('模板：原样替换、URL 编码、Bing 的 + 编码、嵌套对象', () => {
   const values = { q: '大 模型&x', n: 3 }
   assert.equal(renderTemplate('https://a/b?q={{q:enc}}', values), 'https://a/b?q=%E5%A4%A7%20%E6%A8%A1%E5%9E%8B%26x')
+  assert.equal(renderTemplate('https://www.bing.com/search?q={{q:plus}}', values), 'https://www.bing.com/search?q=%E5%A4%A7+%E6%A8%A1%E5%9E%8B%26x')
+  assert.equal(renderTemplate('{{q:plus}}', { q: 'a+b c' }), 'a%2Bb+c')
   assert.equal(renderTemplate('{{q}}', values), '大 模型&x')
   assert.deepEqual(
     renderTemplate({ steps: [{ op: 'fill', ref: 'e1', text: '{{q}}' }], list: ['{{n}}'] }, values),

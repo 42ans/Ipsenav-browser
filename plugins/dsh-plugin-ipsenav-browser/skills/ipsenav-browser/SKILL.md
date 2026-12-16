@@ -23,7 +23,7 @@ description: 网页可能有人机检测、内容要 JS 渲染、需要登录或
 | 工具 | 干什么 |
 |---|---|
 | `ipsenav_webfetch` | `{url, focus}`：打开网页，只回 `focus` 命中的节点。`focus` 必填；要整页正文用 `ipsenav_extract {mode:"text"}` |
-| `ipsenav_search` | `{query, engine?, limit?}`：真实浏览器搜索，回 title / url / snippet；`engine:"auto"` 按可达性回退 |
+| `ipsenav_search` | `{query, engine?, limit?}`：真实浏览器搜索，回 title / url / snippet；六引擎：bing / chinaso / brave / duckduckgo / ecosia / google；`engine:"auto"` 按顺序回退 |
 | `ipsenav_script` | `{action:"list"\|"run"\|"save"\|"show"\|"remove"}`：跑 / 存工作区 `.ipsenav/` 里的可复用脚本（见 §10） |
 | `ipsenav_observe` | 语义快照：`outline`（默认）/ `compact` / `focus` / `cursor` / `semantic` / `brief` / `ocr` / `thumb` / `region` |
 | `ipsenav_extract` | 确定性抽取：`fields` / `table` / `links` / `text`，不调模型 |
@@ -113,9 +113,10 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 
 ## 6. 搜索与可达性
 
-- `ipsenav_search` 默认 `engine:"auto"`，按可达性顺序试：**bing → chinaso（中国搜索）→ yandex → duckduckgo → google**。
-- 实测（大陆网络）：`bing` 通（会跳到 `cn.bing.com`），`chinaso` 通；`duckduckgo` 连接被重置、`yandex` 给验证码、`google` 直接连不上。`auto` 会跳过刚失败的引擎（冷却 10 分钟）并记住上次成功的那个，所以别每次指定 `google`。
-- 用户点名要某个引擎时才传 `engine`；被拦就给用户说明，不要反复重试同一个被拦的引擎。
+- `ipsenav_search` 默认 `engine:"auto"`，按 **bing → chinaso（中国搜索）→ brave → duckduckgo → ecosia → google** 的顺序尝试。
+- 验证时所在网络（大陆，2026-12）：`bing`（会跳到 `cn.bing.com`）和 `chinaso` 能返回结果；`brave`、`duckduckgo` 连接超时，`ecosia` 被重定向到 Bing 首页，`google` 连接被重置。其他网络的可用性不同，别把这次实测当成普适结论；用户点名要某个引擎时才传 `engine`，此时只尝试该引擎。
+- `auto` 会跳过 10 分钟内失败过的引擎（全部都在冷却时仍按原顺序重试），并把上次成功的引擎排到下一次的第一位。Bing 查询串用 `+` 分隔空格、不带 `count`；`limit` 是上限，Bing 默认一页约 10 条。Brave / Ecosia 的解析器按公开页面结构编写，本次网络没有取得真实结果页，尚未端到端验证。
+- 解析不到结果或打不开时，`auto` 会换下一个引擎；被拦就给用户说明，不要反复重试同一个被拦的引擎。
 - 拿到结果要读全文，再用 `ipsenav_webfetch` 打开对应 URL。
 
 ## 7. 错误 → 下一步
@@ -166,14 +167,14 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
   "description": "在 Bing 上搜索，把标题和链接读回来",
   "params": { "q": { "description": "关键词", "required": true } },
   "steps": [
-    { "op": "navigate", "url": "https://www.bing.com/search?q={{q:enc}}" },
+    { "op": "navigate", "url": "https://www.bing.com/search?q={{q:plus}}" },
     { "op": "waitFor", "selector": "#b_results > li.b_algo", "timeout": 8000 }
   ],
   "extract": { "mode": "links", "scope": "#b_results", "limit": 10, "maxChars": 4000 }
 }
 ```
 
-- `steps` 就是 `ipsenav_act` 的动作原语；字符串里 `{{q}}` 换成参数，`{{q:enc}}` 做 URL 编码。
+- `steps` 就是 `ipsenav_act` 的动作原语；字符串里 `{{q}}` 原样换参数，`{{q:enc}}` 做 URL 编码（空格为 `%20`），`{{q:plus}}` 把空格编码成 `+`。直接拼 Bing 查询串时用 `plus`（`%20` 可能让 Bing 误读查询）；只需要搜索结果时优先用 `ipsenav_search`。
 - 步骤里可以写 `{ "op": "assert", "text": "…" }` 与 `{ "op": "devtools", "action": "clear" }`：脚本自带成功判据，失败时 `run` 直接报 `ASSERTION_FAILED`（见 §11）。
 - `params` 声明过才能用；模板引用了没声明的参数，保存时就报错。
 - `extract` 在步骤全部成功后自动执行，等于顺带调一次 `ipsenav_extract`。

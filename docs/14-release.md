@@ -4,10 +4,12 @@
 > 结论：必须有 GitHub + npm（两个包，顺序固定）；插件市场（awesome-dsh-plugin 列表）建议投；
 > DSH 插件索引已就位（仓库 `market/`）；Chrome 应用商店不做。
 >
-> 版本基线：核心 `ipsenav-browser-core@0.23.0`、插件 `dsh-plugin-ipsenav-browser@0.12.0`。
+> 已发布基线（截至 2026-12-13）：核心 `ipsenav-browser-core@0.23.0`、插件 `dsh-plugin-ipsenav-browser@0.12.0`。
 > 账号 `42ans`（GitHub 与 npm 同名，显示名 `42ANS WORKSHOP`），仓库 `42ans/Ipsenav-browser`。
 > 仓库是 **monorepo**：根目录是核心包，`plugins/dsh-plugin-ipsenav-browser/` 是 DSH 插件。分成两个仓库的
 > 代价与「为什么不分」见 [本文第九节](#九为什么不拆成两个仓库)。
+
+> **2026-12-16：**插件源码已升到 `0.13.0`、`engines.dsh` 为 `^0.3.0-rc.3`，**尚未发布**。下文的 0.12.0 版本号、npm 查询结果、索引条目和旧范围是发布当时的事实记录，不是待发布 0.13.0 的状态；发布后按第七节运行 `market/build.mjs` 刷新索引。
 
 ## 一、五个去处，两个必做
 
@@ -288,9 +290,9 @@ market/
 | `icon` | `icons/ipsenav.svg` | 相对路径按索引 URL 解析；跨源的绝对 URL 必须 `https:` |
 | `repository.directory` | `plugins/dsh-plugin-ipsenav-browser` | 带子目录，才指向 monorepo 里那个包 |
 | `versions[].publishTimestamp` | Unix **秒** | 整数秒，不是毫秒 |
-| `versions[].engines.dsh` | `>=0.2.2-rc.5 <0.3.0` | 与插件 `package.json` 的 `engines.dsh` 一致；安装时 DSH 会再查一次 |
+| `versions[].engines.dsh` | 0.12.0 的已发布条目仍为 `>=0.2.2-rc.5 <0.3.0` | 发布 0.13.0 后按第 3 小节刷新；脚本从 npm 的包元数据写入 `^0.3.0-rc.3`，安装时 DSH 会再查一次 |
 
-列了 `0.12.0`、`0.10.1` 与 `0.10.0` 三个版本，旧版也能一键装；npm 上的 `0.0.0-stage` 是占位版本，不列。
+在发布 0.13.0 之前，索引列了 `0.12.0`、`0.10.1` 与 `0.10.0` 三个版本，旧版也能一键装；npm 上的 `0.0.0-stage` 是占位版本，不列。
 
 排序键（`github_stars`、`npm_weekly_downloads`）故意没声明：只有一个插件时默认的「发布时间」排序够用，
 而这两个数字会过期，写上去等于挂一个越来越不准的数。插件多了再声明不迟。
