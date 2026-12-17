@@ -117,6 +117,7 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 - 验证时所在网络（大陆，2026-12）：`bing`（会跳到 `cn.bing.com`）和 `chinaso` 能返回结果；`brave`、`duckduckgo` 连接超时，`ecosia` 被重定向到 Bing 首页，`google` 连接被重置。其他网络的可用性不同，别把这次实测当成普适结论；用户点名要某个引擎时才传 `engine`，此时只尝试该引擎。
 - `auto` 会跳过 10 分钟内失败过的引擎（全部都在冷却时仍按原顺序重试），并把上次成功的引擎排到下一次的第一位。Bing 查询串用 `+` 分隔空格、不带 `count`；`limit` 是上限，Bing 默认一页约 10 条。Brave / Ecosia 的解析器按公开页面结构编写，本次网络没有取得真实结果页，尚未端到端验证。
 - 解析不到结果或打不开时，`auto` 会换下一个引擎；被拦就给用户说明，不要反复重试同一个被拦的引擎。
+- 浏览器在导航前断开又已自动恢复时（`executed:0` 的 `SESSION_LOST`），`ipsenav_search` / `ipsenav_webfetch` 会自动重试一次，成功结果带 `recovered:true`；这不是引擎失败，不用因此立刻换引擎。若错误写明「自动恢复后再次中断」，保留原文并告诉用户，别盲目循环重试。
 - 拿到结果要读全文，再用 `ipsenav_webfetch` 打开对应 URL。
 
 ## 7. 错误 → 下一步
@@ -133,11 +134,11 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 | `DIALOG_BLOCKING` | 原生 alert/confirm 阻塞 | 第一步用 `{op:"dialog",accept:true}` 处理 |
 | `NO_SESSION` / `POPUP_MISSING` | 会话/扩展弹窗不在 | 先 `ipsenav_session {action:"open"}` 或重开 `popup` |
 | 验证码 / 风控页 | 站点在挡自动化 | 不要硬刷；告诉用户，或用 `ipsenav_login` 让用户亲自过 |
-| `SEARCH_UNAVAILABLE` | 所有引擎都没结果 | 换 `engine`，或直接用 `ipsenav_webfetch` 打开结果页 |
+| `SEARCH_UNAVAILABLE` | 本次尝试都没拿到结果；括号内是每个引擎的原因 | 看原因：换 `engine`，或直接用 `ipsenav_webfetch` 打开结果页 |
 | `SCRIPT_NOT_FOUND` / `SCRIPT_PARAM_MISSING` | 脚本名或参数不对 | `ipsenav_script {action:"list"}` 看可用脚本；缺的参数补上 |
 | `ASSERTION_FAILED` | `assert` 条件不成立，`checks` 里有每条 expected/actual | 看 `actual`：还没渲染完就给 `timeout`；真坏了就修流程/页面 |
 
-`act` 不会自动重试：失败结果里有失败步骤的 `index` 和已执行步数；已经执行的步骤不会回滚，带副作用的操作不要盲目重放。
+`ipsenav_act` 不会自动重试：失败结果里有失败步骤的 `index` 和已执行步数；已经执行的步骤不会回滚，带副作用的操作不要盲目重放。仅 `ipsenav_search` / `ipsenav_webfetch` 的只读导航会在 `executed:0` 的自动恢复后显式重试一次。
 
 ## 8. 标签页、iframe、扩展
 

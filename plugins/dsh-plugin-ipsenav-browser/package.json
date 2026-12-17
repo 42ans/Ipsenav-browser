@@ -34,6 +34,7 @@
   },
   "files": [
     "index.js",
+    "act-result.js",
     "search.js",
     "scripts.js",
     "client.js",

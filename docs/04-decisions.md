@@ -408,6 +408,16 @@
 - **验证**：修复后原截图里的中文壁纸查询经 `auto → bing` 返回 9 条相关结果，后续查询约 0.8 秒；显式 `chinaso` 也返回 3 条新闻结果。本次网络里 `brave`、`duckduckgo` 超时，`google` 连接被重置，`ecosia` 重定向到 Bing 首页；Brave 与 Ecosia 的解析器按公开页面结构编写，未取得真实结果页，尚未端到端验证。单元测试新增 `test/search.test.js` 9 项；全量 225 项（首轮 212 过 / 8 项浏览器启动超时、录屏帧数与 OCR 可用性失败 / 5 跳过）。失败文件串行重跑后原失败用例都通过；串行重跑里另有一条 `PROFILE_BUSY` 用例失败，`test/recovery.test.js` 单跑 9/9 通过。
 - **状态**：已实现（2026-12-16，插件 0.13.0，未发布；核心 0.23.0 未改）。
 
+### D43 · 搜索 / 抓取在浏览器自动恢复后重试一次
+
+- **现象**：2026-12-17 一次 `ipsenav_search`（显式 `engine:"bing"`）返回 `SEARCH_UNAVAILABLE`，括号里只有 `bing：打不开：导航失败`，没有“无结果”或解析失败的信息。
+- **根因**：同一秒内 `session.recovered` 的 `lastAt` 已更新（`reason: cdp-closed`），浏览器在步骤执行前断开并被 core 自动恢复。`Session.act` 此时返回 `executed:0`、`steps:[]`、顶层 `SESSION_LOST + recovered:true`；`search.js` 只读 `steps[]` 里的错误，于是丢弃真实原因、兜底成“导航失败”，而且没有利用“这一步未执行”的安全重试条件。这不是 Bing 或网络错误。
+- **复现**：只结束 work profile 的那个 Chrome 主进程，下一次 `ipsenav_search` 立即复现同样的“导航失败”；`ipsenav_state` 同时显示恢复次数增加。修复后同样操作返回 5 条结果，带 `recovered:true` 与 `attempts[0].recovered:true`。`ipsenav_webfetch` 的导航前恢复也实测返回 example.com 的标题与 `recovered:true`。
+- **决定**：新增 `act-result.js`，区分“步骤内失败”和“步骤前恢复”；只有 `ok:false && executed:0 && steps 为空 && SESSION_LOST && recovered:true` 才视为可安全重试。`ipsenav_search` 在导航或结果求值阶段遇到它时，整段只读搜索重发一次（恢复回来的是旧页，求值阶段中断也要重新导航），成功时结果与 attempt 都标 `recovered:true`；连续第二次中断则停止，保留 core 的“步骤未执行且已重启”原因。`ipsenav_webfetch` 的只读导航做同样的一次重试。两者共用 `actFailureMessage`，不再把顶层错误吞成“导航失败”；搜索聚合文案也改为“没有拿到搜索结果”，显式单引擎时不再误说“所有引擎”。一般 `ipsenav_act` 仍不自动重放，带副作用的步骤不能套用。
+- **边界**：能确认的是 CDP 断开并触发自动恢复；浏览器为什么断开，core 只记了 `cdp-closed`，当时 Windows Application / System 日志没有对应应用错误事件，profile 也未见到新的崩溃转储，不能声称已经定位到 Chrome 的具体崩溃原因。这里修掉的是错误被误报的机会与可安全恢复的只读搜索；并非阻止浏览器崩溃。新增 6 个单测（搜索与结果分类共 15 个）。
+- **验证**：`node --test` 共 231 项：222 通过 / 4 失败 / 5 跳过。失败是录屏帧数、Windows OCR 此时不可用、恢复测试等待 CDP 断开超时、轨迹时序 p95 超阈值；四个失败文件按 `--test-concurrency=1` 串行重跑 39/39 通过，搜索与结果分类聚焦 15/15 通过。未在修正后再跑第二轮全量。
+- **状态**：已实现（2026-12-17，插件 0.13.0 仍未发布；核心 0.23.0 未改）。
+
 ---
 
 ## 已否决

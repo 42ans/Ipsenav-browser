@@ -11,6 +11,10 @@ import {
   createSearch,
   normalizeSearchResults,
 } from '../plugins/dsh-plugin-ipsenav-browser/search.js'
+import {
+  actFailureMessage,
+  sessionRecoveredBeforeStep,
+} from '../plugins/dsh-plugin-ipsenav-browser/act-result.js'
 
 const ALLOWED = ['bing', 'chinaso', 'brave', 'duckduckgo', 'ecosia', 'google']
 
@@ -179,4 +183,111 @@ test('搜索：参数错误不启动浏览器', async () => {
   const { search } = createSearch({ request })
   await assert.rejects(() => search({ query: '   ' }), (error) => error.code === 'INVALID_ARGUMENT')
   await assert.rejects(() => search({ query: 'x', engine: 'other' }), (error) => error.code === 'INVALID_ARGUMENT')
+})
+
+const RECOVERY_MESSAGE = '浏览器在步骤执行前中断；已重启并回到上次页面；步骤未执行（executed: 0），可直接重发同样的步骤'
+const recoveredAct = {
+  ok: false,
+  executed: 0,
+  steps: [],
+  error: { code: 'SESSION_LOST', recovered: true, message: RECOVERY_MESSAGE },
+}
+
+test('act 结果：只把 executed:0 且 recovered:true 的 SESSION_LOST 当作可安全重试的中断', () => {
+  assert.equal(sessionRecoveredBeforeStep(recoveredAct), recoveredAct.error)
+  assert.equal(sessionRecoveredBeforeStep({ ...recoveredAct, executed: 1 }), null, '执行过就不能自动重发')
+  assert.equal(
+    sessionRecoveredBeforeStep({ ...recoveredAct, error: { ...recoveredAct.error, recovered: false } }),
+    null,
+  )
+  assert.equal(
+    sessionRecoveredBeforeStep({ ...recoveredAct, error: { code: 'NAVIGATION_INTERRUPTED', message: '步骤失败' } }),
+    null,
+  )
+  assert.equal(
+    actFailureMessage({ ok: false, steps: [{ ok: false, error: { message: '步骤内原因' } }], error: { message: '顶层原因' } }),
+    '步骤内原因',
+  )
+  assert.equal(actFailureMessage(recoveredAct, '导航失败'), RECOVERY_MESSAGE, '恢复守卫的错误在顶层')
+})
+
+test('搜索：导航前浏览器自动恢复后安全重试一次，并标记 recovered', async () => {
+  let navigates = 0
+  let evals = 0
+  const request = async (_method, params) => {
+    const step = params.steps[0]
+    if (step.op === 'navigate') {
+      navigates += 1
+      if (navigates === 1) return recoveredAct
+      return { ok: true, steps: [{ op: 'navigate', ok: true, checkpoint: { url: step.url } }] }
+    }
+    evals += 1
+    return {
+      ok: true,
+      steps: [{
+        op: 'eval',
+        ok: true,
+        value: JSON.stringify([{ title: '恢复后结果', url: 'https://example.com/recovered', snippet: '' }]),
+        checkpoint: { url: step.url },
+      }],
+    }
+  }
+  const { search } = createSearch({ request, sleep: async () => {} })
+  const result = await search({ query: '恢复后重搜', engine: 'bing' })
+  assert.equal(navigates, 2)
+  assert.equal(evals, 1)
+  assert.equal(result.recovered, true)
+  assert.equal(result.attempts[0].recovered, true)
+  assert.equal(result.results[0].title, '恢复后结果')
+})
+
+test('搜索：结果求值阶段被自动恢复打断时，重新导航再读，仍只自动重试一次', async () => {
+  let navigates = 0
+  let evals = 0
+  const request = async (_method, params) => {
+    const step = params.steps[0]
+    if (step.op === 'navigate') {
+      navigates += 1
+      return { ok: true, steps: [{ op: 'navigate', ok: true, checkpoint: { url: step.url } }] }
+    }
+    evals += 1
+    if (evals === 1) return recoveredAct
+    return {
+      ok: true,
+      steps: [{
+        op: 'eval',
+        ok: true,
+        value: JSON.stringify([{ title: '第二次读到了', url: 'https://example.com/again', snippet: '' }]),
+        checkpoint: { url: step.url },
+      }],
+    }
+  }
+  const { search } = createSearch({ request, sleep: async () => {} })
+  const result = await search({ query: '求值时恢复', engine: 'bing' })
+  assert.equal(navigates, 2, '恢复回的是旧页面，必须重新导航到这次搜索 URL')
+  assert.equal(evals, 2)
+  assert.equal(result.recovered, true)
+  assert.equal(result.results[0].title, '第二次读到了')
+})
+
+test('搜索：恢复后再次中断只重试一次，并保留真实原因而不是“导航失败”', async () => {
+  let navigates = 0
+  const request = async (_method, params) => {
+    assert.equal(params.steps[0].op, 'navigate')
+    navigates += 1
+    return recoveredAct
+  }
+  const { search } = createSearch({ request, sleep: async () => {} })
+  await assert.rejects(
+    () => search({ query: '连续中断', engine: 'bing' }),
+    (error) => {
+      assert.equal(error.code, 'SEARCH_UNAVAILABLE')
+      assert.match(error.message, /浏览器自动恢复后再次中断/)
+      assert.ok(error.message.includes(RECOVERY_MESSAGE))
+      assert.doesNotMatch(error.message, /导航失败/)
+      assert.doesNotMatch(error.message, /所有引擎/)
+      return true
+    },
+  )
+  assert.equal(navigates, 2)
 })

@@ -14,7 +14,9 @@
 
 > **2026-12-16 更新（插件 0.13.0，未发布）**：适配 DSH 0.3.0-rc.3，并修复 `ipsenav_search` 的编码、结果读取、轮询与回退顺序；引擎白名单固定为 bing / chinaso / brave / duckduckgo / ecosia / google。详见第 20 节与 D42。
 
-## 1. 第一版状态（2026-12-01，历史快照；最新见顶部更新与第 13–20 节）
+> **2026-12-17 更新（插件 0.13.0，未发布）**：修复搜索的一个误导性失败：浏览器在导航前自动恢复时，`ipsenav_search` 曾把它报成“打不开：导航失败”且不重试。现只对 `executed:0` 的只读导航安全重试一次（search / webfetch），并保留真实恢复原因。详见第 21 节与 D43。
+
+## 1. 第一版状态（2026-12-01，历史快照；最新见顶部更新与第 13–21 节）
 
 | 项 | 值 |
 |---|---|
@@ -390,3 +392,14 @@ plugins/dsh-plugin-ipsenav-browser/
 | 脚本 | 模板新增 `{{param:plus}}`，把空格编码成 `+`；直接拼 Bing URL 用 `plus`。`enc` 仍做标准 URL 编码（空格 `%20`） |
 | 真实调用 | 原截图里的中文壁纸查询经 `auto → bing` 返回 9 条相关结果，后续查询约 0.8 秒；显式 `chinaso` 返回 3 条结果。本次网络里 brave / duckduckgo 超时、google 连接被重置、ecosia 重定向到 Bing 首页；brave / ecosia 的解析器未取得真实结果页，未做端到端验证 |
 | 测试 | 新增 `test/search.test.js` 9 项与脚本 `plus` 断言；全量 **225 项**（首轮 212 通过 / 8 项浏览器启动超时、录屏帧数与 OCR 可用性失败 / 5 跳过），无搜索相关失败。失败文件串行重跑后原失败用例都通过，`test/recovery.test.js` 单跑 9/9 通过 |
+
+## 21. 实施记录（2026-12-17：自动恢复后的搜索重试）
+
+| 项 | 结果 |
+|---|---|
+| 现象 | `ipsenav_search` 显式 `engine:"bing"` 返回 `SEARCH_UNAVAILABLE`，括号内只有“打不开：导航失败”。同一秒 `session.recovered.lastAt` 已更新，恢复原因 `cdp-closed` |
+| 根因 | 浏览器在步骤执行前断开并已恢复，`Session.act` 返回 `executed:0`、`steps:[]`、顶层 `SESSION_LOST + recovered:true`；search.js 只读 steps[]，把顶层错误丢成“导航失败”，也没有按“步骤未执行”重试 |
+| 修复 | `act-result.js` 识别“步骤前恢复”；search 在导航或求值中断后整段重发一次（重新导航），webfetch 导航重发一次；成功结果与 attempts 带 `recovered:true`；连续中断则停止并出示 core 原因；不再把恢复计为引擎失败 |
+| 边界 | 浏览器为何断开仍未知（core 只记 `cdp-closed`，无新的应用错误事件/转储）。修复的是误报与只读搜索的可恢复性，不是阻止浏览器崩溃；一般 `ipsenav_act` 仍不重放 |
+| 实测 | 重载插件后只杀 work profile Chrome 主进程：search 自动恢复并返回 5 条结果（`recovered:true`、attempts[0].recovered:true）；webfetch 返回 example.com 的标题（`recovered:true`）；`ipsenav_state` 显示恢复计数增加。聚焦单测 15/15；全量首轮 231 项中 222 过 / 4 失败 / 5 跳过，失败文件串行重跑 39/39 通过 |
+| 测评口径 | “没有 dsh.bundle”说的是根目录的 `ipsenav-browser-core`（核心 CLI，本来不是 DSH 插件）。可安装的插件在 `plugins/dsh-plugin-ipsenav-browser/package.json`，声明 `dsh.bundle.patch: ./cordis.patch.yml`，当前 profile 也以 bundle 行启用 |

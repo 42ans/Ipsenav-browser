@@ -43,6 +43,7 @@ import {
   validateScript,
 } from './scripts.js'
 import { createSearch } from './search.js'
+import { actFailureMessage, sessionRecoveredBeforeStep } from './act-result.js'
 
 export const name = 'ipsenav-browser'
 export const inject = ['tools']
@@ -841,9 +842,15 @@ function createRuntime(options) {
       throw invalid('webfetch 需要 focus：说清要从页面里取什么（正则源码，或 {role|text|all|any|not} 对象）')
     }
     const timeout = clampInt(args.timeout ?? 20000, 3000, 60000, 20000)
-    const opened = await request('act', { steps: [{ op: 'navigate', url, timeout }] })
+    let opened = await request('act', { steps: [{ op: 'navigate', url, timeout }] })
+    let recovered = false
+    // 与搜索相同：恢复守卫返回 executed:0 的 SESSION_LOST，导航未执行，可以安全重试一次。
+    if (sessionRecoveredBeforeStep(opened)) {
+      recovered = true
+      opened = await request('act', { steps: [{ op: 'navigate', url, timeout }] })
+    }
     if (!opened.ok) {
-      const message = opened.steps?.find((step) => step.ok === false)?.error?.message ?? `打开 ${url} 失败`
+      const message = actFailureMessage(opened, `打开 ${url} 失败`)
       throw new Error(message)
     }
     const params = { focus }
@@ -863,6 +870,7 @@ function createRuntime(options) {
       ...(observed.truncated ? { truncated: observed.truncated } : {}),
       ...(page.omitted ? { omitted: page.omitted } : {}),
       snapshotId: observed.snapshotId ?? null,
+      ...(recovered ? { recovered: true } : {}),
     }
   }
 

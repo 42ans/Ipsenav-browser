@@ -47,6 +47,7 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
 - `engine:"auto"` 按 **bing → 中国搜索 → brave → duckduckgo → ecosia → google** 的顺序尝试。失败过的引擎 10 分钟内先跳过（全部都在冷却时仍按原顺序重试），上次成功的引擎下次排第一。
 - 验证时所在网络（大陆，2026-12）的结果：`bing`（会跳到 `cn.bing.com`）和 `chinaso` 能返回结果；`brave`、`duckduckgo` 连接超时，`ecosia` 被重定向到 Bing 首页，`google` 连接被重置。其他网络的可用性不同，别把它当成普适结论；指定 `engine` 时只尝试该引擎。
 - Bing 只带 `q`、不带 `count`（带 `count` 会把多词查询改写坏），查询用 `+` 分隔空格，结果从页面 `textContent` 读取。`limit` 只是上限，Bing 默认一页约 10 条。Brave / Ecosia 的解析器按公开页面结构编写，本次网络没拿到真实结果页，尚未端到端验证；解析不到或打不开时，`auto` 会换下一个引擎。
+- 浏览器在调用前恰好断开时，core 会恢复会话并在返回里标 `executed:0`。`ipsenav_search` 与 `ipsenav_webfetch` 的导航是只读的，会安全重试一次，结果带 `recovered:true`；其他带副作用的 `ipsenav_act` 步骤仍不自动重放。失败信息会保留恢复错误或导航错误原文。
 
 ## 工作区脚本
 

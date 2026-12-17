@@ -34,6 +34,7 @@ test('包拆分：核心与 DSH 插件是两个包，插件显示名中英分开
   assert.equal(manifest.name, 'dsh-plugin-ipsenav-browser')
   assert.equal(manifest.exports['./locale/*.json'], './locale/*.json')
   assert.ok(manifest.files.includes('locale/*.json'))
+  assert.ok(manifest.files.includes('act-result.js'), 'act 结果分类模块必须随插件发布')
   assert.equal(zh.meta.title, 'Ipsenav 浏览器')
   assert.equal(en.meta.title, 'Ipsenav Browser')
 })

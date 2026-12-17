@@ -10,6 +10,8 @@
  * Copyright (C) 2026 42ANS WORKSHOP
  */
 
+import { actFailureMessage, sessionRecoveredBeforeStep } from './act-result.js'
+
 /**
  * engine:"auto" 的顺序：先放当前网络里最可能给结果的，再依次回退。
  * `bing` 会跳 cn.bing.com；chinaso 主要收新闻。brave / ecosia 在部分网络
@@ -256,7 +258,15 @@ export function createSearch({ request, now = () => Date.now(), sleep = (ms) => 
     }
   }
 
-  async function runSearch(id, query, limit) {
+  async function runSearch(id, query, limit, afterRecovery = false) {
+    const retryAfterRecovery = async (info) => {
+      if (afterRecovery) {
+        throw searchError('SEARCH_BLOCKED', `浏览器自动恢复后再次中断：${info.message}`)
+      }
+      const result = await runSearch(id, query, limit, true)
+      return { ...result, recovered: true }
+    }
+
     const url = buildSearchUrl(id, query, limit)
     let navigated
     try {
@@ -266,8 +276,12 @@ export function createSearch({ request, now = () => Date.now(), sleep = (ms) => 
     } catch (error) {
       throw searchError('SEARCH_BLOCKED', `打不开：${messageOf(error)}`)
     }
+    // 浏览器在导航前中断、已自动重启时，Session.act 不会执行步骤，只返回顶层 error。
+    // 导航是幂等读取，且 executed 为 0，可安全地重新导航一次；不能把这次中断算成引擎失败。
+    const navRecovery = sessionRecoveredBeforeStep(navigated)
+    if (navRecovery) return retryAfterRecovery(navRecovery)
     if (!navigated?.ok) {
-      const message = navigated?.steps?.find((step) => step.ok === false)?.error?.message ?? '导航失败'
+      const message = actFailureMessage(navigated, '导航失败')
       throw searchError('SEARCH_BLOCKED', `打不开：${message}`)
     }
 
@@ -281,6 +295,8 @@ export function createSearch({ request, now = () => Date.now(), sleep = (ms) => 
       } catch (error) {
         throw searchError('SEARCH_EMPTY', `读不到结果：${messageOf(error)}`)
       }
+      const evalRecovery = sessionRecoveredBeforeStep(evaluated)
+      if (evalRecovery) return retryAfterRecovery(evalRecovery)
       const step = evaluated?.steps?.find((entry) => entry.op === 'eval')
       if (step?.checkpoint?.url) pageUrl = step.checkpoint.url
       const results = normalizeSearchResults(step?.value, limit)
@@ -313,8 +329,21 @@ export function createSearch({ request, now = () => Date.now(), sleep = (ms) => 
         const hit = await runSearch(id, query, limit)
         engineHealth.delete(id)
         preferredEngine = id
-        attempts.push({ engine: id, ok: true, results: hit.results.length, ms: now() - startedAt })
-        return { query, engine: id, url: hit.url, results: hit.results, attempts }
+        attempts.push({
+          engine: id,
+          ok: true,
+          results: hit.results.length,
+          ms: now() - startedAt,
+          ...(hit.recovered ? { recovered: true } : {}),
+        })
+        return {
+          query,
+          engine: id,
+          url: hit.url,
+          results: hit.results,
+          ...(hit.recovered ? { recovered: true } : {}),
+          attempts,
+        }
       } catch (error) {
         const message = messageOf(error)
         attempts.push({ engine: id, ok: false, error: message, ms: now() - startedAt })
@@ -324,7 +353,7 @@ export function createSearch({ request, now = () => Date.now(), sleep = (ms) => 
     const detail = attempts.map((attempt) => `${attempt.engine}：${attempt.error ?? '空结果'}`).join('；')
     throw searchError(
       'SEARCH_UNAVAILABLE',
-      `所有引擎都没给出结果（${detail}）。可指定 engine，或用 ipsenav_webfetch 直接打开结果页。`,
+      `没有拿到搜索结果（${detail}）。可以换一个 engine，或用 ipsenav_webfetch 直接打开结果页。`,
     )
   }
 
