@@ -429,7 +429,7 @@
 - **历史**：插件历史从原提交中只取插件树重写（兼容早期的 `dsh/` 与后来的 `plugins/dsh-plugin-ipsenav-browser/` 两个路径），保留提交说明、作者与日期。旧的合并式提交、旧 tag、旧 Release 留在本仓库作为历史，不改写；插件仓库将使用自己的 tag。插件包的 `repository` / `bugs` 与索引的 `repository` 指向插件仓库，去掉 `directory`。
 - **运行时**：插件不再有“同仓库的 core”回退；核心目录只按「设置页核心目录 → `IPSENAV_DSH_REPO` → 随插件安装的 `ipsenav-browser-core`」解析。插件源码安装必须先 `npm ci`，目录 `link:` 安装不会替它装依赖。
 - **验证边界**：插件仓库的 32 项测试全部通过，覆盖独立 manifest / 索引、与锁文件对齐的依赖版本、五个 volatile 设置字段、volatile 保存重建，以及从核心迁走的搜索、工作脚本与 `act-result` 用例；CI 跑 `npm ci`、`npm test`、`npm pack --dry-run`。核心仓库全量 **199 项**：首轮 191 过 / 3 失败 / 5 跳过；三个失败文件（OCR、恢复超时、轨迹时序 p95）按串行重跑 **31/31** 通过。核心仓库的全量测试不再包含插件用例。此次拆分不改 core 行为、不发 npm、不建 Release。
-- **状态**：已定并完成本地拆分（2026-12-17）；GitHub 建仓、推送与 npm 发布留待周末统一进行。
+- **状态**：已定并完成本地拆分（2026-12-17）；GitHub 建仓、推送与 npm 发布留待周末统一进行。当前提交号、验证结果与本机待办见 [15-repository-split.md](15-repository-split.md)。
 
 ---
 

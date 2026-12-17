@@ -15,6 +15,7 @@ Ipsenav：给 LLM 的人类等价浏览器 I/O 层。**从 2026-12-17 起本仓�
 两个仓库已经彻底分开：本仓库不再有 `plugins/`、`market/` 或插件测试，也不再新增插件 tag；拆分前的三个旧插件 tag 与旧 Release 保留为历史。
 插件通过 npm 声明 `ipsenav-browser-core` 依赖，运行时按「设置页核心目录 → `IPSENAV_DSH_REPO` → 随插件安装的 core」解析；
 不要在本仓库重新加入 `dsh.bundle`、同仓库 core 回退或插件索引。拆分决定与理由见 [D44](docs/04-decisions.md)。
+本地落地状态、验证结果与周末发布待办见 [15-repository-split](docs/15-repository-split.md)；压缩上下文后先读它。
 
 ## 先跑起来
 
@@ -92,6 +93,7 @@ token 再 `npm publish --otp=<token>`。token 一次性；`202` 是异步处理�
 | [11-landscape](docs/11-landscape.md) / [12-naming](docs/12-naming.md) | 同类项目对照、命名 |
 | [13-dsh-plugin-brief](docs/13-dsh-plugin-brief.md) | 拆分前的插件设计与实测历史（路径为当时 monorepo 口径） |
 | [14-release](docs/14-release.md) | 核心发布：平台、顺序、自检、坑 |
+| [15-repository-split](docs/15-repository-split.md) | **2026-12-17 拆仓记录**：提交、验证、当前未完成事项 |
 | [mvp](docs/mvp.md) | 现在能跑什么、实测数字、边界 |
 
 ## 许可

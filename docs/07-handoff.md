@@ -6,6 +6,8 @@
 > [42ans/dsh-plugin-ipsenav-browser](https://github.com/42ans/dsh-plugin-ipsenav-browser)。下文 2026-12-17 之前出现的
 > `plugins/dsh-plugin-ipsenav-browser/`、插件相对路径与“两个包同仓”的描述都是拆分前的历史；当前目录树与发布流程
 > 以根 `AGENTS.md`、[14-release.md](14-release.md) 与 D44 为准。
+> 本地提交号、测试结果、本机 profile 链接和**周末统一发布待办**都单独记在
+> [15-repository-split.md](15-repository-split.md)；上下文压缩后先读它。
 
 ## 你接手的是什么
 
