@@ -5,8 +5,8 @@
 
 ## 当前状态
 
-- **核心仓库**：本仓库，`main` 在 `97e4060`（`refactor: 将 DSH 插件拆到独立仓库`）。其余本地未推送提交是此前两个修复，`main` 共领先 `origin/main` 3 个提交。
-- **插件仓库**：本机与核心同级的 `../dsh-plugin-ipsenav-browser`，独立 Git 历史，`main` 在 `3ae0c2b`（`chore: 建立独立插件仓库`）。**没有 `origin`，还没有 GitHub 远端**。
+- **核心仓库**：本仓库。拆仓本体提交是 `97e4060`（`refactor: 将 DSH 插件拆到独立仓库`），其后有本记录等文档提交。`origin/main` 仍停在 `feb37c3`，`main` 上所有更新的提交（包括此前两个修复）都还没推送。
+- **插件仓库**：本机与核心同级的 `../dsh-plugin-ipsenav-browser`，独立 Git 历史。拆仓本体提交是 `3ae0c2b`（`chore: 建立独立插件仓库`），其后只有文档链接更新。**没有 `origin`，还没有 GitHub 远端**。
 - **历史**：新仓库有 21 个插件提交。重写时兼容了早期的 `dsh/` 与后来的 `plugins/dsh-plugin-ipsenav-browser/`，保留原提交说明、作者和日期；原仓库历史没有改写。
 - **标签**：新仓库本地已重建三个 annotated tag，均指向只含插件的提交：
   - `dsh-plugin-ipsenav-browser@0.10.0` → `e734d46`
