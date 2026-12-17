@@ -5,10 +5,10 @@
 > 给 LLM 的人类等价浏览器 I/O 层：**指纹仿真** + **拟人输入**。
 
 Ipsenav 把浏览器当成 LLM 的输入输出设备，而不是一组零散的工具。它驱动一个真实的、固定版本的 Chromium，
-跑在 Windows 的非输入桌面上，输入全部走浏览器内部管线，从而让页面看到的交互序列、时序和环境，
-与一个真人操作时没有可观测的差别。
+跑在 Windows 的非输入桌面上，输入全部走浏览器内部管线，目标是让页面看到的交互序列、时序和环境
+接近真人操作。
 
-**运行时零依赖**：只需要 Node.js 22+；Chromium 由本项目钉版本并自动下载，不依赖系统 Chrome。
+**运行时零依赖**：只需要 Node.js 22+；Chromium 由本项目钉版本，经 `ipsenav up` 下载，使用钉版本时不依赖系统 Chrome。
 
 ---
 
@@ -48,6 +48,8 @@ ipsenav up                            # 下载钉版本的 Chromium（约 210MB�
 
 不全局安装：`npx --package ipsenav-browser-core ipsenav up`。
 
+离线安装用 `ipsenav up --from <zip>`；改用系统 Chrome 用 `ipsenav up --system`。
+
 给 DeepSeek Harness 用：`dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser`，
 插件会把 `ipsenav-browser-core` 作为依赖一起装下来。
 
@@ -66,9 +68,11 @@ ipsenav observe --url https://example.com --level compact    # 只列可交互�
 
 ipsenav act --url https://example.com --file steps.json      # 按步骤操作
 ipsenav extract --url https://example.com --spec '{"mode":"links"}'
-ipsenav screenshot --url https://example.com --full-page --save-to shot.png
+ipsenav shot --url https://example.com --out shot.png        # 当前视口截图
 ipsenav serve                                                # stdio JSON-RPC
 ```
+
+CLI 的 `shot` 只输出当前视口的 PNG。整页、元素、裁剪、JPEG 和录屏由 RPC 或插件的 `ipsenav_screenshot`、`ipsenav_record` 提供。
 
 更完整的示例（持久 profile、登录态导入、扩展、录屏、OCR、凭据库）：
 
@@ -81,6 +85,28 @@ ipsenav ext install ./my-extension                                # 或 Web Stor
 ipsenav cleanup                                                   # 清理临时 profile 与系统痕迹
 ```
 
+## 安全声明
+
+Ipsenav 会在本机运行 Node.js 进程和 Chromium，按调用访问网页、执行页面脚本、读写文件并保存登录态。它不是沙箱，不能用来隔离不可信网页或第三方代码。
+
+- `ipsenav up` 会下载固定版本的 Chromium 并校验，也可以改用本地归档或系统 Chrome。状态目录保存浏览器文件、profile、缓存与下载文件；截图和录屏写到调用指定的位置。状态目录默认是包根目录下的 `.ipsenav/`，不可写时改用用户主目录下的 `.ipsenav/`。
+- 持久 profile 保存 cookie、localStorage、IndexedDB、缓存和扩展数据。登录导入只复制 cookie，不读取密码。`vault` 使用 Windows DPAPI 按当前用户加密，不抵御以同一用户身份运行的代码。
+- 页面会执行站点自己的脚本。`eval` 执行调用方给出的表达式；扩展代码获得 Chrome 授予的权限。上传的文件、下载的内容和扩展来源由调用方负责。
+- 配置 `IPSENAV_LLM_API_KEY` 等变量并调用 `brief` 或 `ask` 时，页面摘录会发往指定的模型服务。仓库没有遥测或使用统计上报；下载 Chromium、按 Web Store ID 获取扩展会连接 Google 的相应服务。
+- 浏览器仿真减少部分可观测差异，不保证通过人机验证、不被识别或保持匿名。GPL-3.0-or-later 是许可条款，不是安全审计或担保。
+
+## 对索引站失实条目的申辩
+
+Ipsenav 的核心包是 `ipsenav-browser-core`，DSH 插件是另一个仓库的 `dsh-plugin-ipsenav-browser`。核心包按设计不声明 `dsh.bundle`，可安装的插件包才声明。一些索引站拿核心包代替插件包，把“核心不是插件”当成“Ipsenav 不是插件”，又用核心包的数据给插件下安装结论和安全结论。对象都读错了，后面的判断不成立。
+
+- **dsh.so** 把 `ipsenav-browser-core@0.23.0` 写成“插件版本”，安装入口指向核心包或核心 tag，再以未声明 `dsh.bundle` 为由称“装上也用不了插件功能”。所谓“低风险”同样绑定在核心包上，不能代表插件。
+- **dshfind** 只看了核心仓库根目录的 `package.json`，没有检查真正的插件包，就宣告“这不是可安装的插件包”。
+- **dshplugin.online** 在 Tools 插件页展示 `ipsenav-browser-core` 的包名、版本和安装命令，README 也抓自核心仓库，工具数停在 10。当前插件注册 13 个工具。
+- **dshku** 停在 0.10.1，把关闭时等待子进程退出的定时器称为“时序规避”，把启动自身核心后端的子进程称为“子进程调用”，页面同时给出风险分 15。顶部写“启动通过”，结论区又保留“运行时异常”“非零退出”的提示。这些标签和分数是对正常实现的误读，不构成安全缺陷的证据。
+- **dshhub**、**findharness** 与 **awesome-dsh-plugin** 仍在展示旧版本、旧插件路径、旧 DSH 版本范围或九个工具的描述。仓库中的当前插件为 0.13.0，声明 DSH `^0.3.0-rc.3`，代码在独立仓库根目录，注册 13 个工具。
+
+这些条目没有如实反映 Ipsenav 的当前状态，也不足以用作安装或安全判断的依据。页面原文、字段、核查方法与源码位置见 [索引站勘误与核查](https://github.com/42ans/Ipsenav-browser/blob/main/docs/16-index-site-corrections.md)。
+
 ## 源码结构
 
 ```
@@ -90,6 +116,7 @@ fixtures/    测试用的本地页面
 extensions/  login-export：把日常 Chrome 的已登录 cookie 导出成 JSON
 docs/        设计文档、发布说明与实测记录
 test/        node --test 用例
+test-support/ 测试辅助
 ```
 
 ## 系统要求
@@ -97,13 +124,13 @@ test/        node --test 用例
 - **Windows 10 / 11**：隔离桌面（非输入桌面）与系统 OCR 是 Windows 特性；其它平台可以跑，但这两项不可用。
 - **Node.js ≥ 22**。
 - 磁盘约 300MB：钉版本 Chromium（约 210MB）+ profile 与缓存。
-- 不需要管理员权限；不干扰你自己正在用的浏览器。
+- 不需要管理员权限；不干扰日常使用的浏览器。
 
 ## 已知边界
 
-- **默认隔离桌面**：Chrome 以有头模式运行在 Windows 的非输入桌面上——窗口真实存在，但不出现在你的屏幕、任务栏或 Alt+Tab 里。
-  `--headed` 才会在你的桌面开窗（演示或人工接管用），`--headless` 是无头兜底（指纹会退化）。
-- **不 attach 你的浏览器、不复制你的 profile**：Chrome 136+ 禁止对默认 profile 开调试端口，Chrome 127+ 的
+- **默认隔离桌面**：Chrome 以有头模式运行在 Windows 的非输入桌面上——窗口真实存在，但不出现在当前屏幕、任务栏或 Alt+Tab 里。
+  `--headed` 才会在当前桌面开窗（演示或人工接管用），`--headless` 是无头兜底（指纹会退化）。
+- **不连接日常浏览器、不复制日常 profile**：Chrome 136+ 禁止对默认 profile 开调试端口，Chrome 127+ 的
   v20 App-Bound 加密让复制出来的 cookie 解不开。所以登录态只能通过扩展导出或内置无痕窗口重新登录，且**只导 cookie，不导密码**。
 - **HTML5 拖拽**：可以投放，但 `dragstart` / `dragend` 无法合成。
 - **未实现**：帧级流式输出、跨进程 iframe 的原生定位、容器隔离。
@@ -130,14 +157,14 @@ DSH Host 插件 `dsh-plugin-ipsenav-browser` 维护在独立仓库
 准备的入口，`ipsenav_script` 跑工作区 `.ipsenav/` 里的可复用脚本，`ipsenav_devtools` 把
 控制台、CSP 违规、被拦请求和失败网络暴露给模型（`act` 里的 `assert` 让页面状态可判定）。
 安装、工具与边界见 [插件 README](https://github.com/42ans/dsh-plugin-ipsenav-browser#readme)；
-插件自己发布 `market/` 索引，核心包按设计不声明 `dsh.bundle`。
+插件仓库自带 `market/` 索引，核心包按设计不声明 `dsh.bundle`。
 
 ## 许可证
 
 Ipsenav 以 **GNU GPL v3 或更高版本**（`GPL-3.0-or-later`）发布，完整文本见 [LICENSE](LICENSE)。
-你可以按 GPLv3 或任何更高版本再分发分支。
+允许按 GPLv3 或任何更高版本再分发分支。
 
 Copyright (C) 2026 42ANS WORKSHOP
 
-本程序是自由软件：你可以按自由软件基金会发布的 GNU 通用公共许可证条款再分发和/或修改它，
-条款为第 3 版或（由你选择）任何更高版本。本程序按「原样」分发，不附带任何担保；详见 [LICENSE](LICENSE)。
+本程序是自由软件：允许按自由软件基金会发布的 GNU 通用公共许可证条款再分发和/或修改它，
+条款为第 3 版或（由使用者选择）任何更高版本。本程序按「原样」分发，不附带任何担保；详见 [LICENSE](LICENSE)。

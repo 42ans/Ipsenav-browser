@@ -63,19 +63,10 @@
 
 发布命令与 2FA 说明见 [14-release.md](14-release.md) 与插件仓库的 `docs/release.md`；决定与理由见 [04-decisions.md](04-decisions.md) 的 D44。
 
-## 后续想法：README 的两节（2026-12-17，尚未实施）
+## README 的两节（2026-12-17，已实施）
 
-用户原话：
+核心与插件两个 README 都在前四章之后新增了「安全声明」和「对索引站失实条目的申辩」。批评只写表现和判断，页面原文、字段、核查方式与源码位置集中在核心仓库的 [16-index-site-corrections.md](16-index-site-corrections.md)，两份 README 都链接该文件。
 
-> 在 README 中的前四章新开两个章节，一个声明安全性，一个近乎指名道姓地批评 dshso 等索引站给出的评价存在混淆、不准确甚至错误，可以指名道姓地骂
-
-这里只记录想法，**还没有改 README**。用户说的是“README”，未明确是核心还是插件 README；按“前四章”的说法先按核心仓库 README 理解（现有靠前章节是「它解决什么问题」「核心能力」「安装」「快速开始」），动笔前确认插入点和目标 README。
-
-1. **安全性声明**：主动说清信任边界，不把安全判断外包给索引站的自动摘要。应如实写明它会启动本机 Node 子进程、下载并运行 Chromium、保存 cookie / profile、执行页面脚本、按用户选择安装扩展；写清不收集 / 不上传什么、GPL 不是安全认证、没有第三方安全审计。能力与边界要能从代码和实测对上，不要写空泛的“绝对安全/零风险”。
-2. **索引站勘误与点名批评**：语气可以直接、尖锐，点名 `dsh.so`（用户写作 dshso）、`dshfind`、`dshplugin.online`、`dshku` 等；核心问题是它们把 `ipsenav-browser-core`（核心引擎）与真正可安装的 `dsh-plugin-ipsenav-browser` 混为一谈，或继续给出过期、互相矛盾的数据。已核对的例子：
-   - `dsh.so` 的 Ipsenav artifact 读的是 `ipsenav-browser-core@0.23.0`，`pkgDsh:false`，却按插件页展示“未声明 `dsh.bundle`”；该 JSON 只有 warning，同站索引却标 low risk，口径不一致；唯一 warning 的 `netIp` 实际是本机 Chrome 的 `http://127.0.0.1:<port>/json/list`。页面：`https://www.dsh.so/zh/artifact/ipsenav-browser-42ans/`。
-   - `dshfind` 断言“不是可安装插件 / 没有 `dsh.bundle`”，也是读了核心包的根 manifest，漏掉真正的插件包。
-   - `dshplugin.online` 把 core 的包信息与插件 README 拼在一起；`dshku` 停在旧版 0.10.1、给出了风险分与“时序规避 / 子进程调用”等行为信号，而那些只是正常实现（优雅关闭计时器和启动自己的 RPC 后端）。
-   - 其他旧页面还可核对：`dshhub` 识别了插件目录但版本旧；`awesome-dsh-plugin` 仍写 9 个工具；`dsh-market` 把能力标签写成风险摘要的一部分。
-
-   写的时候每条批评都要落在可复核的页面、字段或时间上；可以骂站点的混淆和错误，但不要编造事实或做人身攻击。拆分后正确的口径是：本仓库是 core；插件新仓库根目录的 manifest 才声明 `dsh.bundle`（`./cordis.patch.yml`），当前插件是 13 个工具 + 1 个 skill + 设置页。
+- 核心 README 的「快速开始」改为真实存在的 `ipsenav shot --url … --out …`，并说明 CLI 的 `shot` 只拍当前视口；安装一节补上 `ipsenav up --from <zip>` 与 `ipsenav up --system`。开头删去“与真人没有可观测差别”的绝对说法，部分第二人称改为第三人称。
+- 插件 README 的核心目录解析改为“取第一个有值的来源”，因为实现不检查路径是否存在；删去“第一次打开浏览器时自动下载 Chromium”的旧说法，改为只有 `ipsenav up` 才安装、没有钉版本时回退系统 Chrome；扩展一节删去“本机没装固定版 CfT 就用系统 Chrome 158”的旧环境描述；部分第二人称改为第三人称。
+- 索引站按 2026-12-17 的公开页面重核。`dsh.so`、`dshfind`、`dshplugin.online`、`dshku` 仍是核心与插件混淆、读错版本或误读行为标签的案例；`dshhub`、`findharness`、`awesome-dsh-plugin` 仍有旧版本、旧路径、旧 DSH 范围或旧工具数。`dsh-market` 当天已不再展示旧的“能运行命令 / 读本机文件 / 读环境变量”风险摘要，未写入 README 的点名清单。

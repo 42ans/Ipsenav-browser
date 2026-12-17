@@ -94,6 +94,7 @@ token 再 `npm publish --otp=<token>`。token 一次性；`202` 是异步处理�
 | [13-dsh-plugin-brief](docs/13-dsh-plugin-brief.md) | 拆分前的插件设计与实测历史（路径为当时 monorepo 口径） |
 | [14-release](docs/14-release.md) | 核心发布：平台、顺序、自检、坑 |
 | [15-repository-split](docs/15-repository-split.md) | **2026-12-17 拆仓记录**：提交、验证、当前未完成事项 |
+| [16-index-site-corrections](docs/16-index-site-corrections.md) | README 索引站申辩的证据：页面原文、字段、版本与源码核对 |
 | [mvp](docs/mvp.md) | 现在能跑什么、实测数字、边界 |
 
 ## 许可
