@@ -88,7 +88,7 @@ src/         引擎（CDP、输入、观察、截图录屏、profile、登录、
 scripts/     自检与体检脚本（self-check、trace-report、fingerprint-audit、agent-demo）
 fixtures/    测试用的本地页面
 extensions/  login-export：把日常 Chrome 的已登录 cookie 导出成 JSON
-plugins/     DSH 插件（dsh-plugin-ipsenav-browser），独立发布
+docs/        设计文档、发布说明与实测记录
 test/        node --test 用例
 ```
 
@@ -120,15 +120,17 @@ test/        node --test 用例
 
 ## DeepSeek Harness 插件
 
-`plugins/dsh-plugin-ipsenav-browser/` 是同仓库的 DSH Host 插件，包名 `dsh-plugin-ipsenav-browser`，
-在 DSH 里显示为 **Ipsenav 浏览器 / Ipsenav Browser**。它把上面的能力封成 13 个工具
+DSH Host 插件 `dsh-plugin-ipsenav-browser` 维护在独立仓库
+[42ans/dsh-plugin-ipsenav-browser](https://github.com/42ans/dsh-plugin-ipsenav-browser)，不在本仓库里。
+它在 DSH 里显示为 **Ipsenav 浏览器 / Ipsenav Browser**，把上面的能力封成 13 个工具
 （`webfetch` / `search` / `script` / `state` / `devtools` / `observe` / `screenshot` / `record` /
 `act` / `extract` / `session` / `extension` / `login`，全名都带 `ipsenav_` 前缀）并带一份按需加载的使用手册；
 会话浏览器默认跑在隔离桌面，只有 `ipsenav_login` 会开可见窗口。
 `ipsenav_webfetch` / `ipsenav_search` 是给"内置 `web_fetch` / `web_search` 被拦或拿不到内容"
 准备的入口，`ipsenav_script` 跑工作区 `.ipsenav/` 里的可复用脚本，`ipsenav_devtools` 把
 控制台、CSP 违规、被拦请求和失败网络暴露给模型（`act` 里的 `assert` 让页面状态可判定）。
-详见 [插件说明](plugins/dsh-plugin-ipsenav-browser/README.md)。
+安装、工具与边界见 [插件 README](https://github.com/42ans/dsh-plugin-ipsenav-browser#readme)；
+插件自己发布 `market/` 索引，核心包按设计不声明 `dsh.bundle`。
 
 ## 许可证
 

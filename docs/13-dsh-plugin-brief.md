@@ -1,5 +1,10 @@
 # 13 · DSH 插件（第一版）交接简报
 
+> **历史存档（2026-12-17 拆分后）。** 这份简报写于插件仍在本仓库 `plugins/dsh-plugin-ipsenav-browser/` 的时期；
+> 其中的 `plugins/...` 路径、同仓库 core 回退与两个包同仓发布都只描述当时。插件现在的独立仓库是
+> [42ans/dsh-plugin-ipsenav-browser](https://github.com/42ans/dsh-plugin-ipsenav-browser)，当前边界见
+> [14-release.md](14-release.md) 与 D44。
+
 > **写于 2026-12-01 19:55（上下文压缩前存档）。** 压缩后直接从本文开始做，不要再重开"用哪种登录方式 / 工具几个 / 插件还是 MCP"这些讨论。
 >
 > 一句话：把 Ipsenav 包成 **DSH Host 插件**，用 6 个 `ipsenav_*` 工具通过 `ipsenav serve` 的 stdio JSON-RPC 驱动；第一版**不做** Client UI，登录用工具分三步完成（begin → 用户登录 → commit）。

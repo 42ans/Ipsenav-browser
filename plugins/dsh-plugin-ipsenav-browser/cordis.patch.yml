@@ -1,4 +1,0 @@
-- insert:
-    - id: ipsenav-browser
-      name: 'dsh-plugin-ipsenav-browser'
-      config: {}

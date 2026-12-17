@@ -371,6 +371,8 @@
 
 ### D39 · 拆成 `ipsenav-browser-core` 与 `dsh-plugin-ipsenav-browser`
 
+> 历史：这一条只拆了 npm 包，源码当时仍在 monorepo。2026-12-17 已由 D44 改为两个独立仓库。
+
 - **决策**：仓库根目录是 **`ipsenav-browser-core`**（浏览器引擎、CLI、RPC、测试）；`plugins/dsh-plugin-ipsenav-browser/` 是 **`dsh-plugin-ipsenav-browser`**（DSH Host 适配层）。插件把 core 声明成自己的依赖，运行时按「设置页核心目录 → `IPSENAV_DSH_REPO` → 随插件安装的 core → 同仓库的 core」解析（D40 起不再有硬编码的 `<repo>`）。
 - **显示名**：DSH 列表与设置页读 `locale/zh.json` / `locale/en.json` 的 `meta.title`，分别为 **Ipsenav 浏览器** 与 **Ipsenav Browser**；包名、目录名和内部 `name = "ipsenav-browser"` 只做标识符。
 - **理由**：浏览器实现和 DSH 适配的发布节奏不同；包名带 `dsh-plugin-` 前缀能让 DSH 插件一眼可辨，核心包名则明确它是浏览器引擎而不是整个产品。显示名与包名分开，避免短包名与品牌名互相绑架。
@@ -379,6 +381,8 @@
 - **状态**：已定（2026-12-06，核心 0.22.0 / 插件 0.10.0）。分发方式见 D40。
 
 ### D40 · 分发到 GitHub + npm +（可选）DSH 插件索引
+
+> 历史：当时的“两个包同仓、先 core 后插件”的发布方式已被 D44 的两仓发布取代。
 
 - **决策**：源码放 GitHub（仓库根就是 core，插件在其子目录）；两个包分别发 npm ——先 `ipsenav-browser-core`，再 `dsh-plugin-ipsenav-browser`；可选做一个静态插件索引给 DSH 的「发现」标签页。插件去掉 `private`、补 `engines.dsh` 与 core 依赖，从"本机专用"改成"能装"。
 - **理由**：`dsh plugin add` 认 npm、tarball、git 三种来源；npm 是唯一"装完即用、不需要构建授权"的路径。插件原先靠硬编码 `<repo>` 找核心，别人装上必然失败；把 core 声明成依赖并优先从 `node_modules` 解析，才可能被别人装成功。
@@ -417,6 +421,15 @@
 - **边界**：能确认的是 CDP 断开并触发自动恢复；浏览器为什么断开，core 只记了 `cdp-closed`，当时 Windows Application / System 日志没有对应应用错误事件，profile 也未见到新的崩溃转储，不能声称已经定位到 Chrome 的具体崩溃原因。这里修掉的是错误被误报的机会与可安全恢复的只读搜索；并非阻止浏览器崩溃。新增 6 个单测（搜索与结果分类共 15 个）。
 - **验证**：`node --test` 共 231 项：222 通过 / 4 失败 / 5 跳过。失败是录屏帧数、Windows OCR 此时不可用、恢复测试等待 CDP 断开超时、轨迹时序 p95 超阈值；四个失败文件按 `--test-concurrency=1` 串行重跑 39/39 通过，搜索与结果分类聚焦 15/15 通过。未在修正后再跑第二轮全量。
 - **状态**：已实现（2026-12-17，插件 0.13.0 仍未发布；核心 0.23.0 未改）。
+
+### D44 · 拆成两个独立仓库
+
+- **背景**：仓库根是 `ipsenav-browser-core`，按设计不声明 `dsh.bundle`；DSH 插件在 `plugins/dsh-plugin-ipsenav-browser/`，有 `dsh.bundle.patch`。多个外部索引按仓库根读取 `package.json`，于是把 core 当成 DSH 插件，页面出现“没有声明 `dsh.bundle` / 不是可安装插件”的结论，并把 core 的 npm 包和插件能力混用。只改索引无法消除这种结构歧义。
+- **决定**：本仓库只保留并发布 `ipsenav-browser-core`；`42ans/dsh-plugin-ipsenav-browser` 是新插件仓库，插件位于其根目录，同时承载 Host 插件、Client 设置页、随包 skill、插件测试与 CI、`market/index.json` 与图标。`plugins/dsh-plugin-ipsenav-browser/`、`market/`、`test/dsh-plugin.test.js` 从本仓库删除。
+- **历史**：插件历史从原提交中只取插件树重写（兼容早期的 `dsh/` 与后来的 `plugins/dsh-plugin-ipsenav-browser/` 两个路径），保留提交说明、作者与日期。旧的合并式提交、旧 tag、旧 Release 留在本仓库作为历史，不改写；插件仓库将使用自己的 tag。插件包的 `repository` / `bugs` 与索引的 `repository` 指向插件仓库，去掉 `directory`。
+- **运行时**：插件不再有“同仓库的 core”回退；核心目录只按「设置页核心目录 → `IPSENAV_DSH_REPO` → 随插件安装的 `ipsenav-browser-core`」解析。插件源码安装必须先 `npm ci`，目录 `link:` 安装不会替它装依赖。
+- **验证边界**：插件仓库的 32 项测试全部通过，覆盖独立 manifest / 索引、与锁文件对齐的依赖版本、五个 volatile 设置字段、volatile 保存重建，以及从核心迁走的搜索、工作脚本与 `act-result` 用例；CI 跑 `npm ci`、`npm test`、`npm pack --dry-run`。核心仓库全量 **199 项**：首轮 191 过 / 3 失败 / 5 跳过；三个失败文件（OCR、恢复超时、轨迹时序 p95）按串行重跑 **31/31** 通过。核心仓库的全量测试不再包含插件用例。此次拆分不改 core 行为、不发 npm、不建 Release。
+- **状态**：已定并完成本地拆分（2026-12-17）；GitHub 建仓、推送与 npm 发布留待周末统一进行。
 
 ---
 

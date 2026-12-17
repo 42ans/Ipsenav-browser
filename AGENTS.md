@@ -5,17 +5,16 @@
 
 ## 这是什么
 
-Ipsenav：给 LLM 的人类等价浏览器 I/O 层。两个包：
+Ipsenav：给 LLM 的人类等价浏览器 I/O 层。**从 2026-12-17 起本仓库只维护核心包**：
 
-| 包 | 目录 | 内容 |
+| 包 | 位置 | 内容 |
 |---|---|---|
-| `ipsenav-browser-core` | 仓库根 | 浏览器引擎、CDP、CLI、stdio JSON-RPC、测试 |
-| `dsh-plugin-ipsenav-browser` | `plugins/dsh-plugin-ipsenav-browser/` | DeepSeek Harness Host 插件（13 个工具 + 1 个 skill + 设置页） |
+| `ipsenav-browser-core` | 本仓库根 | 浏览器引擎、CDP、CLI、stdio JSON-RPC、测试 |
+| `dsh-plugin-ipsenav-browser` | [42ans/dsh-plugin-ipsenav-browser](https://github.com/42ans/dsh-plugin-ipsenav-browser) | DeepSeek Harness Host 插件（13 个工具 + 1 个 skill + 设置页）、插件测试 / CI / 索引 |
 
-插件把 core 声明成依赖，运行时按「设置页核心目录 → `IPSENAV_DSH_REPO` → 随插件安装的 core → 同仓库的 core」解析。
-
-`market/index.json` 是给 DSH「发现」用的插件索引（配 `market/icons/`，不进 npm 包），发完插件跑
-`node market/build.mjs` 刷新版本；细节见 [`docs/14-release.md`](docs/14-release.md) 第七节。
+两个仓库已经彻底分开：本仓库不再有 `plugins/`、`market/` 或插件测试，也不再新增插件 tag；拆分前的三个旧插件 tag 与旧 Release 保留为历史。
+插件通过 npm 声明 `ipsenav-browser-core` 依赖，运行时按「设置页核心目录 → `IPSENAV_DSH_REPO` → 随插件安装的 core」解析；
+不要在本仓库重新加入 `dsh.bundle`、同仓库 core 回退或插件索引。拆分决定与理由见 [D44](docs/04-decisions.md)。
 
 ## 先跑起来
 
@@ -30,7 +29,7 @@ node src/cli.js demo              # 轨迹点击 + 填表（隔离桌面）
 
 ## 改代码时的约定
 
-- **零运行时依赖**（core）；插件只允许 `@deepseek-ai/schemastery` 与 `ipsenav-browser-core` 两个依赖。
+- **零运行时依赖**（core 自己）；插件依赖的约定由插件仓库维护。
 - ESM、`node --test`、不加构建步骤；Windows 专属能力用 `src/win/` 下的脚本并做好平台判断。
 - 改动行为要同时改 `test/`；提交前 `node --test` 全绿（连续跑有偶发的浏览器启动抖动，单跑失败的那一个文件确认）。
 - 注释里**不要**写本机绝对路径、用户名、临时目录的实际路径。需要指路就写 `README` 或直接说明原因。
@@ -39,36 +38,32 @@ node src/cli.js demo              # 轨迹点击 + 填表（隔离桌面）
 
 ## 版本与发布
 
-当前：core `0.23.0`、插件 `0.13.0`（本地版本，未发布）。两者版本独立演进；插件的 `dependencies` 必须等于 `^<core 版本>`，测试会拦。
+当前 core `0.23.0`。插件 `0.13.0` 是独立插件仓库里的本地版本（未发布）。两仓版本独立演进：
+core 发布后，再到插件仓库把 `dependencies` / 锁文件更新到 `^<core 版本>`，由那里的测试核对。
 
 ```bash
-# 1. 自检
+# 1. 自检（只跑核心）
 node --test && npm pack --dry-run
 
-# 2. 升版本：core 改根 package.json；插件改 plugins/…/package.json（含 ^core 依赖）；测试会自动对齐
+# 2. 升 core 版本：改根 package.json
 
-# 3. GitHub：tag + Release（附件用 npm pack 产物）
+# 3. GitHub：打核心 tag、发含核心 tgz 的 Release
 git tag -a v0.23.0 -m "ipsenav-browser-core 0.23.0" && git push origin v0.23.0
-git tag -a "dsh-plugin-ipsenav-browser@0.13.0" -m "插件 0.13.0" && git push origin "dsh-plugin-ipsenav-browser@0.13.0"
-npm pack --pack-destination "$env:TEMP\rel"
-gh release create v0.23.0 "$env:TEMP\rel\*.tgz" --title "Ipsenav 0.23.0" --notes-file notes.md
+npm pack
+gh release create v0.23.0 ipsenav-browser-core-0.23.0.tgz --title "ipsenav-browser-core 0.23.0"
 
-# 4. npm：先 core 后插件，必须在各自包目录里跑
+# 4. npm：只在根目录发 core
 npm publish                       # EOTP 时见下面的 2FA 说明
-cd plugins/dsh-plugin-ipsenav-browser && npm publish && cd -
-
-# 5. 验产物（不要只看发布提示）
-npm view <pkg> dist-tags.latest
-npm view <pkg> dist.tarball     # 这个 URL 要能下载
-
-# 6. 刷插件索引（只改插件版本时也要跑）
-node market/build.mjs && node market/build.mjs --check
+npm view ipsenav-browser-core dist-tags.latest
+npm view ipsenav-browser-core dist.tarball     # 这个 URL 要能下载
 ```
 
 发布账号与凭据在本机（不写进仓库）：GitHub `42ans`（`gh` 已登录）、npm `42ans`（登录态在 `%USERPROFILE%\.npmrc`）。
 账号 2FA 是**安全密钥**，终端里没有 6 位码可敲：`npm publish` 会返回 `EOTP`，按
-[14-release 第五节第 0 小节](docs/14-release.md) 用 `--json` 取出 `authUrl` / `doneUrl`，浏览器确认后拿一次性
-token 再 `npm publish --otp=<token>`。token 一次性，两个包要两轮；`202` 是异步处理不是失败，等 `dist-tags` 变化再判断。
+[14-release 第四节](docs/14-release.md) 用 `--json` 取出 `authUrl` / `doneUrl`，浏览器确认后拿一次性
+token 再 `npm publish --otp=<token>`。token 一次性；`202` 是异步处理不是失败，等 `dist-tags` 变化再判断。
+
+插件的版本、npm 发布、tag 与索引刷新只在[插件仓库的发布文档](https://github.com/42ans/dsh-plugin-ipsenav-browser/blob/main/docs/release.md)里操作。
 
 ## 铁律
 
@@ -76,7 +71,7 @@ token 再 `npm publish --otp=<token>`。token 一次性，两个包要两轮；`
 2. **凭据不入库**：token、cookie、`vault.json`、`ipsenav-login.json` 一律不进 git、不进包、不进日志。
 3. **运行态不入库**：`.ipsenav/`（含真实登录 Cookie）、`node_modules/`、`*.log`、`*.tgz`、`out/`。
 4. **发布不可逆**：版本号不能复用；发之前 `npm pack --dry-run` 看清单，`npm publish --dry-run` 看元数据。
-5. **顺序固定**：core 先、插件后；插件依赖范围必须与 core 版本匹配。
+5. **顺序固定**：core 先发布，插件仓库随后更新依赖范围与锁文件；插件依赖范围必须与 core 版本匹配。
 6. **描述属实**：README / package.json 里写的工具数、能力、命令名都要能在代码里对得上。
 7. **文档不进 npm 包**：`files` 只列 `src`、`fixtures`、`extensions`、`scripts`、`assets`、`runtime.json`、`README.md`、`LICENSE`。
 8. **不要 force push `main`、不要动已发布的 tag**；历史已经被重写过一次，别再来第二次。
@@ -95,8 +90,8 @@ token 再 `npm publish --otp=<token>`。token 一次性，两个包要两轮；`
 | [08-fingerprint](docs/08-fingerprint.md) | 残余指纹审计与实测数字 |
 | [09-extensions](docs/09-extensions.md) / [10-observer](docs/10-observer.md) | 扩展与观察层细节 |
 | [11-landscape](docs/11-landscape.md) / [12-naming](docs/12-naming.md) | 同类项目对照、命名 |
-| [13-dsh-plugin-brief](docs/13-dsh-plugin-brief.md) | 插件侧设计与实测 |
-| [14-release](docs/14-release.md) | 发布：平台、顺序、自检、坑 |
+| [13-dsh-plugin-brief](docs/13-dsh-plugin-brief.md) | 拆分前的插件设计与实测历史（路径为当时 monorepo 口径） |
+| [14-release](docs/14-release.md) | 核心发布：平台、顺序、自检、坑 |
 | [mvp](docs/mvp.md) | 现在能跑什么、实测数字、边界 |
 
 ## 许可
