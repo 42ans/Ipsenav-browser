@@ -20,13 +20,14 @@ Ipsenav：给 LLM 的人类等价浏览器 I/O 层。**从 2026-12-17 起本仓�
 ## 先跑起来
 
 ```bash
+node src/cli.js up                # 下载钉版本 Chromium（约 210MB，一次性）
 node --test                       # 全量测试（约 80s，会起真浏览器）
 node src/cli.js doctor            # 环境、运行时、指纹状态
 node scripts/self-check.js        # 29 项能力自检（无网络、无可见窗口）
 node src/cli.js demo              # 轨迹点击 + 填表（隔离桌面）
 ```
 
-要求 Node ≥ 22、Windows（隔离桌面与 WinRT OCR 是 Windows 特性）；Chromium 钉版本，首次运行自动下载约 210MB。
+要求 Node ≥ 22、Windows（隔离桌面与 WinRT OCR 是 Windows 特性）；Chromium 钉版本，先运行 `node src/cli.js up` 下载约 210MB。
 
 ## 改代码时的约定
 

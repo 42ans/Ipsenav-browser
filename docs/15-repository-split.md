@@ -6,7 +6,8 @@
 ## 当前状态
 
 - **核心仓库**：本仓库。拆仓本体提交是 `97e4060`（`refactor: 将 DSH 插件拆到独立仓库`），其后有本记录等文档提交。`origin/main` 仍停在 `feb37c3`，`main` 上所有更新的提交（包括此前两个修复）都还没推送。
-- **插件仓库**：本机与核心同级的 `../dsh-plugin-ipsenav-browser`，独立 Git 历史。拆仓本体提交是 `3ae0c2b`（`chore: 建立独立插件仓库`），其后只有文档链接更新。**没有 `origin`，还没有 GitHub 远端**。
+- **工作区布局**：两仓都放在工作区根下的同级目录：本仓库在 `Ipsenav-browser/`，插件在 `dsh-plugin-ipsenav-browser/`。
+- **插件仓库**：核心同级的 `../dsh-plugin-ipsenav-browser`，独立 Git 历史。拆仓本体提交是 `3ae0c2b`（`chore: 建立独立插件仓库`），其后只有文档链接更新。**没有 `origin`，还没有 GitHub 远端**。
 - **历史**：新仓库有 21 个插件提交。重写时兼容了早期的 `dsh/` 与后来的 `plugins/dsh-plugin-ipsenav-browser/`，保留原提交说明、作者和日期；原仓库历史没有改写。
 - **标签**：新仓库本地已重建三个 annotated tag，均指向只含插件的提交：
   - `dsh-plugin-ipsenav-browser@0.10.0` → `e734d46`
@@ -14,7 +15,7 @@
   - `dsh-plugin-ipsenav-browser@0.12.0` → `f1d9afe`
 
   核心仓库里的同名旧 tag 与旧 Release 保留不动。
-- **本机 DSH**：`web` profile 已改为链接新的插件目录，插件管理器重载返回 `application: applied`。插件通过自己的 `node_modules` 解析到锁定的 `ipsenav-browser-core@0.23.0`。
+- **本机 DSH**：`web` profile 的链接与锁文件已指向工作区里的新插件目录；插件管理器返回 `restart-required`，原因是 `package-moved`，重启 DSH 后才会从新位置加载。插件通过自己的 `node_modules` 解析到锁定的 `ipsenav-browser-core@0.23.0`。
 - **未做**：没有跑“迁移后的真实浏览器工具调用”集成复验；本次只跑了下面的单元测试与打包清单。
 
 ## 两仓边界
