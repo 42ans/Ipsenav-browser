@@ -105,7 +105,7 @@ Ipsenav 的核心包是 `ipsenav-browser-core`，DSH 插件是另一个仓库的
 - **dshku** 停在 0.10.1，把关闭时等待子进程退出的定时器称为“时序规避”，把启动自身核心后端的子进程称为“子进程调用”，页面同时给出风险分 15。顶部写“启动通过”，结论区又保留“运行时异常”“非零退出”的提示。这些标签和分数是对正常实现的误读，不构成安全缺陷的证据。
 - **dshhub**、**findharness** 与 **awesome-dsh-plugin** 仍在展示旧版本、旧插件路径、旧 DSH 版本范围或九个工具的描述。仓库中的当前插件为 0.13.0，声明 DSH `^0.3.0-rc.3`，代码在独立仓库根目录，注册 13 个工具。
 
-这些条目没有如实反映 Ipsenav 的当前状态，也不足以用作安装或安全判断的依据。页面原文、字段、核查方法与源码位置见 [索引站勘误与核查](https://github.com/42ans/Ipsenav-browser/blob/main/docs/16-index-site-corrections.md)。
+这些条目没有如实反映 Ipsenav 的当前状态，也不足以用作安装或安全判断的依据。页面原文、字段、核查方法与源码位置见 [索引站勘误与核查](../docs/16-index-site-corrections.md)。
 
 ## 源码结构
 
@@ -114,10 +114,11 @@ src/         引擎（CDP、输入、观察、截图录屏、profile、登录、
 scripts/     自检与体检脚本（self-check、trace-report、fingerprint-audit、agent-demo）
 fixtures/    测试用的本地页面
 extensions/  login-export：把日常 Chrome 的已登录 cookie 导出成 JSON
-docs/        设计文档、发布说明与实测记录
 test/        node --test 用例
 test-support/ 测试辅助
 ```
+
+设计文档、拆分记录和索引站证据统一维护在工作区 [docs/](../docs/README.md)，不随本仓库或 npm 包发布。
 
 ## 系统要求
 
