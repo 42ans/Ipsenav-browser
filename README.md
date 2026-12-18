@@ -2,9 +2,9 @@
 
 # Ipsenav 浏览器核心
 
-`ipsenav-browser-core` 是可独立使用的浏览器自动化包。它把一个真实、固定版本的 Chromium 提供给脚本、流水线和自建宿主，入口是 `ipsenav` 命令和 stdio JSON-RPC。
+`ipsenav-browser-core` 是 Ipsenav 的浏览器引擎和自动化包。它把一个真实、固定版本的 Chromium 提供给脚本、流水线和自建宿主，入口是 `ipsenav` 命令和 stdio JSON-RPC。
 
-核心不依赖 DeepSeek Harness 插件。运行时零第三方依赖，只要求 Node.js 22+；Chromium 的版本与校验值固定在包内，由 `ipsenav up` 获取。
+运行时零第三方依赖，只要求 Node.js 22+；Chromium 的版本与校验值固定在包内，由 `ipsenav up` 获取。
 
 ## 能力
 
@@ -159,7 +159,7 @@ test-support/ 测试辅助
 
 ## 相关插件
 
-DeepSeek Harness 插件 [`dsh-plugin-ipsenav-browser`](https://github.com/42ans/dsh-plugin-ipsenav-browser) 是核心之外的独立适配层，把核心能力封装为 13 个 DSH 工具和一份按需加载的 skill，本身不含浏览器引擎。CLI、脚本或 RPC 的使用不依赖插件；插件安装、工具和限制见[插件仓库 README](https://github.com/42ans/dsh-plugin-ipsenav-browser#readme)。
+DeepSeek Harness 用户可以通过 [`dsh-plugin-ipsenav-browser`](https://github.com/42ans/dsh-plugin-ipsenav-browser) 直接使用核心，插件提供 13 个工具与一份按需加载的 skill。安装与用法见[插件仓库 README](https://github.com/42ans/dsh-plugin-ipsenav-browser#readme)。
 
 ## 许可证
 
