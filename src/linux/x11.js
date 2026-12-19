@@ -6,7 +6,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { accessSync, constants, existsSync, unlinkSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const AUTH_NAME = 'MIT-MAGIC-COOKIE-1';
@@ -65,6 +65,14 @@ export function pickFreeDisplay({ start = 100, attempts = 512, exists = existsSy
  * 此时 Xvfb 无法走本地传输，只能显式启用带 cookie 的 TCP 回退。
  */
 export function canUseUnixDisplayDirectory() {
+  if (!existsSync('/tmp/.X11-unix')) {
+    try {
+      mkdirSync('/tmp/.X11-unix', { mode: 0o1777 });
+      chmodSync('/tmp/.X11-unix', 0o1777);
+    } catch {
+      return false;
+    }
+  }
   const probe = `/tmp/.X11-unix/.ipsenav-probe-${process.pid}-${randomBytes(4).toString('hex')}`;
   try {
     writeFileSync(probe, '', { flag: 'wx' });
