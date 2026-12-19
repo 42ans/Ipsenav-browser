@@ -11,7 +11,7 @@
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile, stat, readdir } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rename, rm, writeFile, stat, readdir } from 'node:fs/promises';
 import { once } from 'node:events';
 import path from 'node:path';
 import { CACHE_DIR, ROOT, STATE_DIR } from './paths.js';
@@ -141,6 +141,12 @@ export async function ensureChromium({ manifestPath = MANIFEST_PATH, cacheDir = 
     const stagedExe = path.join(tempExtract, entry.root, entry.executable);
     if (!existsSync(stagedExe)) {
       throw new Error(`归档结构不符：找不到 ${entry.root}/${entry.executable}`);
+    }
+    // 有些打包器不给 ZIP 写 Unix mode。主程序必须可执行；其它辅助程序由归档
+    // 权限位恢复，绝不在这里补 setuid。
+    if (process.platform !== 'win32') {
+      const mode = (await stat(stagedExe)).mode & 0o777;
+      await chmod(stagedExe, mode | 0o111);
     }
 
     await rm(dir, { recursive: true, force: true });

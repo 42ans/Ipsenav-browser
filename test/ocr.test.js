@@ -21,7 +21,7 @@ test.after(async () => {
   await session?.close();
 });
 
-test('Windows OCR 可用（本机语言包）', async () => {
+test('Windows OCR 可用（本机语言包）', { skip: process.platform !== 'win32' }, async () => {
   const probe = await probeOcr();
   assert.equal(probe.engine, 'windows');
   assert.ok(probe.available, JSON.stringify(probe));

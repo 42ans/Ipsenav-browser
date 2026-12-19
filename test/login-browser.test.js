@@ -26,6 +26,7 @@ const { resolvePinnedChrome } = await import('../src/runtime.js');
 const repoCacheDir = path.join(ROOT, STATE_DIR_NAME, 'cache');
 const pinned = existsSync(repoCacheDir) ? await resolvePinnedChrome({ cacheDir: repoCacheDir }) : null;
 const chromePath = pinned?.path;
+if (chromePath) process.env.IPSENAV_CHROME = chromePath;
 
 const { Session } = await import('../src/session.js');
 const { captureLoginCookies, openLoginBrowser } = await import('../src/login-browser.js');

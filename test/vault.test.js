@@ -35,7 +35,7 @@ test('vault：名字校验', () => {
   assert.throws(() => normalizeSecretName(''), /不合法/);
 });
 
-test('vault：写入后能读回，文件里没有明文', async () => {
+test('vault：写入后能读回，文件里没有明文', { skip: process.platform !== 'win32' }, async () => {
   const secret = 'p@ssw0rd-测试';
   await setSecret('demo', secret);
 
@@ -49,7 +49,7 @@ test('vault：写入后能读回，文件里没有明文', async () => {
   assert.match(raw, /"alg": "dpapi-currentuser"/);
 });
 
-test('vault：缺失时报 SECRET_MISSING，删除后清单为空', async () => {
+test('vault：缺失时报 SECRET_MISSING，删除后清单为空', { skip: process.platform !== 'win32' }, async () => {
   await assert.rejects(() => getSecret('nope'), (error) => error.code === 'SECRET_MISSING');
 
   assert.deepEqual(await removeSecret('demo'), { name: 'demo', removed: true });
@@ -57,7 +57,7 @@ test('vault：缺失时报 SECRET_MISSING，删除后清单为空', async () => 
   assert.deepEqual(await removeSecret('demo'), { name: 'demo', removed: false });
 });
 
-test('fill(secret)：从凭据库取密码输入，返回结果不含明文', async () => {
+test('fill(secret)：从凭据库取密码输入，返回结果不含明文', { skip: process.platform !== 'win32' }, async () => {
   const secret = 'S3cret-from-vault';
   await setSecret('login-password', secret);
 

@@ -20,7 +20,10 @@ import { pathToFileURL } from 'node:url';
 import { Session } from './session.js';
 import { serve } from './server.js';
 import { findChrome, automationFlagActive, resolveLaunchMode } from './chrome.js';
-import { DESKTOP_SCRIPT, desktopHostSupport } from './desktop.js';
+import { DESKTOP_SCRIPT } from './desktop.js';
+import { displayHostSupport } from './display.js';
+import { checkSharedLibraries, linuxIdentityReport } from './linux/environment.js';
+import { secretServiceSupport } from './linux/secret-service.js';
 import { prepareExtension, listPrepared, removePrepared } from './extensions.js';
 import { probeOcr } from './ocr.js';
 import { llmStatus } from './llm.js';
@@ -74,13 +77,13 @@ const HELP = `ipsenav ${VERSION} — 给 LLM 的浏览器 I/O 层（MVP）
   ipsenav login --profile <name> --browser
                                    打开一个临时浏览器窗口，在里面登录后复制 cookie 到该 profile
                                    （窗口关闭即删；只复制登录态，不保存用户名/密码）
-  ipsenav vault set <name>           从 stdin 读凭据，DPAPI 加密存到 <state>/vault.json
+  ipsenav vault set <name>           从 stdin 读凭据：Windows 用 DPAPI，Linux 用系统钥匙环
   ipsenav vault list                 列出凭据名（不显示明文）
   ipsenav vault rm <name>            删除一条凭据
   ipsenav cleanup                  清理残留的临时 profile、桌面宿主与系统托盘/开始菜单痕迹
 
 选项:
-  --isolated   隔离桌面（默认）：内核按有头渲染，窗口不在你的桌面上
+  --isolated   隔离显示（默认）：Windows 隐藏桌面 / Linux 私有 Xvfb；有头渲染，窗口不在你的桌面上
   --headless   纯无头（兜底；页面 UA 会带 HeadlessChrome，仅测试/排错用）
   --headed     在**你当前的桌面**开真实窗口（演示 / 人头接管用，会弹窗）
   --extension <spec>    加载扩展（可重复）：Web Store ID / .crx / .zip / 目录
@@ -113,6 +116,7 @@ const HELP = `ipsenav ${VERSION} — 给 LLM 的浏览器 I/O 层（MVP）
 
 环境变量（前缀 ${ENV_PREFIX}_）:
   ${ENV_PREFIX}_LAUNCH_MODE=isolated|headless|visible   启动模式（默认 isolated）
+  ${ENV_PREFIX}_XVFB_TCP=1   Linux 的 /tmp/.X11-unix 不可写时，显式允许带 cookie 的 TCP 回退
   IPSENAV_PROFILE     默认 profile 名（等价于 --profile；不设则一次性）
   IPSENAV_HOME        状态目录（默认包根下的 .ipsenav，不可写时退到用户主目录）
   IPSENAV_OCR_ENGINE  auto|windows|command|none
@@ -424,8 +428,31 @@ async function cmdDoctor(chromePath) {
   lines.push(`chrome       ${binary ?? '未找到'}`);
   lines.push(`cache        ${CACHE_DIR}`);
 
-  // 默认启动模式（隔离桌面）与它的可用性；不可用时如实说明，不假装。
-  const support = desktopHostSupport({ force: true });
+  // 默认启动模式与隔离显示后端；不可用时如实说明，不假装。
+  const support = displayHostSupport({ force: true });
+  if (process.platform === 'linux') {
+    lines.push(
+      `display      ${
+        support.available
+          ? `Xvfb（${support.xvfb}，每个会话独立显示）`
+          : `不可用：${support.reason}`
+      }`,
+    );
+    if (binary) {
+      const libraries = checkSharedLibraries(binary);
+      lines.push(
+        `libraries    ${
+          !libraries.checked
+            ? `未检查${libraries.detail ? `：${libraries.detail.slice(0, 160)}` : ''}`
+            : libraries.missing.length
+              ? `缺少 ${libraries.missing.join(', ')}`
+              : '齐全（ldd）'
+        }`,
+      );
+    }
+    const identity = linuxIdentityReport();
+    if (identity.root) lines.push('sandbox      当前是 root：Chromium 默认拒绝沙箱，请换普通用户运行');
+  }
   let planned = 'headless';
   try {
     planned = resolveLaunchMode();
@@ -437,7 +464,7 @@ async function cmdDoctor(chromePath) {
   } else if (planned === 'visible') {
     lines.push('launch       visible（会弹窗；环境变量指定）');
   } else {
-    lines.push(`launch       ${planned}（隔离桌面不可用：${support.reason ?? `${ENV_PREFIX}_LAUNCH_MODE 指定`}）`);
+    lines.push(`launch       ${planned}（隔离显示不可用：${support.reason ?? `${ENV_PREFIX}_LAUNCH_MODE 指定`}）`);
   }
 
   const installed = await listInstalled();
@@ -471,7 +498,15 @@ async function cmdDoctor(chromePath) {
       lines.push(
         `mode         ${session.mode}${session.chrome.fallbackReason ? `（回退：${session.chrome.fallbackReason}）` : ''}`,
       );
-      if (session.chrome.desktop) lines.push(`desktop      ${session.chrome.desktop}（非输入桌面，不可见）`);
+      if (session.chrome.desktop) {
+        lines.push(
+          session.chrome.backend === 'xvfb'
+            ? `display      ${session.chrome.desktop}（私有 Xvfb${
+                session.chrome.displayTransport === 'tcp' ? '；X11 目录不可写，使用带随机 cookie 的 TCP 回退' : ''
+              }，不可见）`
+            : `desktop      ${session.chrome.desktop}（非输入桌面，不可见）`,
+        );
+      }
       lines.push(`viewport     ${session.viewport.w}×${session.viewport.h} @${session.viewport.dpr}`);
       lines.push('input        CDP（T0 通用档：事件可信，但不移动系统光标）');
       lines.push('capability   真实光标 ✗  平台隔离 ✓  需要管理员 ✗');
@@ -496,7 +531,16 @@ async function cmdDoctor(chromePath) {
         }`,
       );
       const vault = await vaultInfo().catch(() => null);
-      lines.push(`vault        ${vault ? `${vault.entries} 条（${vault.file}）` : '不可用'}`);
+      const secretSupport = process.platform === 'linux' ? secretServiceSupport() : { available: true };
+      lines.push(
+        `vault        ${
+          !vault
+            ? '不可用'
+            : secretSupport.available
+              ? `${vault.entries} 条（${vault.file}）`
+              : `${vault.entries} 条元数据；写入/读取不可用：${secretSupport.reason}`
+        }`,
+      );
       const webdriver = await session.eval('String(navigator.webdriver)').catch(() => 'unknown');
       lines.push(
         `fingerprint  navigator.webdriver=${webdriver}${
@@ -972,7 +1016,7 @@ async function cmdVault({ action = 'list', name, json }) {
     }
     if (process.stdin.isTTY) {
       process.stderr.write('vault set 从 stdin 读凭据；交互终端会回显，请改用管道，例如：\n');
-      process.stderr.write(`  Get-Content secret.txt | ipsenav vault set ${name}\n`);
+      process.stderr.write(`  ipsenav vault set ${name} < secret.txt\n`);
       process.exitCode = 2;
       return;
     }
@@ -981,7 +1025,9 @@ async function cmdVault({ action = 'list', name, json }) {
     if (json) {
       process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     } else {
-      process.stdout.write(`✓ 已写入凭据 ${result.name}（DPAPI CurrentUser 加密，位置见 doctor）\n`);
+      process.stdout.write(
+        `✓ 已写入凭据 ${result.name}（${process.platform === 'win32' ? 'DPAPI CurrentUser' : '系统 Secret Service'} 保护，位置见 doctor）\n`,
+      );
     }
     return;
   }

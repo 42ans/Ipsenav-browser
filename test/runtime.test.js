@@ -97,6 +97,9 @@ test('ensureChromium：下载 → 校验 → 解压 → 安装，二次命中缓
     assert.equal(first.cached, false);
     assert.equal(first.sha256, sha256);
     assert.ok(existsSync(first.path), `可执行文件不存在: ${first.path}`);
+    if (process.platform !== 'win32') {
+      assert.ok(((await stat(first.path)).mode & 0o111) !== 0, '没有 Unix mode 的归档也要给主程序补执行位');
+    }
 
     const second = await ensureChromium({ manifestPath, cacheDir });
     assert.equal(second.cached, true);

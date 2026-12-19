@@ -74,7 +74,8 @@ export function desktopName(prefix = DESKTOP_PREFIX) {
 
 /** 写给宿主脚本的启动配置（单独导出便于单测编码/路径处理）。 */
 export function buildDesktopConfig({ binary, args, desktop, profileDir }) {
-  return { exe: binary, args, desktop, cwd: path.dirname(binary), profileDir };
+  // 配置只交给 Windows 宿主；即使测试跑在 POSIX 上，也要按 Windows 路径分隔符取目录。
+  return { exe: binary, args, desktop, cwd: path.win32.dirname(binary), profileDir };
 }
 
 /**

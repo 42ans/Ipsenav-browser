@@ -242,11 +242,17 @@ try {
     return 'navigator.webdriver=false';
   });
 
-  await check('隔离桌面（无可见窗口）', async () => {
-    if (process.platform !== 'win32') return '跳过（非 Windows）';
+  await check('隔离显示（无可见窗口）', async () => {
     if (session.mode !== 'isolated') {
       throw new Error(`默认模式不是 isolated：${session.mode}${session.chrome.fallbackReason ? `（${session.chrome.fallbackReason}）` : ''}`);
     }
+    if (process.platform === 'linux') {
+      if (session.chrome.backend !== 'xvfb') throw new Error(`Linux 默认后端不是 Xvfb：${session.chrome.backend}`);
+      const page = await session.eval(`({ ua: navigator.userAgent, outer: [outerWidth, outerHeight], visibility: document.visibilityState })`);
+      if (/HeadlessChrome/.test(page.ua)) throw new Error('隔离显示里的 UA 仍带 HeadlessChrome');
+      return `私有 ${session.chrome.desktop} / ${session.chrome.displayTransport === 'tcp' ? '带鉴权 TCP 回退' : 'Unix 套接字'} / ${page.visibility}`;
+    }
+    if (process.platform !== 'win32') return '跳过（此平台没有隔离显示）';
     const profile = session.chrome.profileDir.replace(/'/g, "''");
     const script = [
       `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*${profile}*' } | ForEach-Object {`,
@@ -290,7 +296,12 @@ try {
     if (/HeadlessChrome/.test(String(workerUa))) throw new Error(`Worker UA 仍带 HeadlessChrome: ${workerUa}`);
     if (env.dpr !== 1) throw new Error(`devicePixelRatio 不是 1: ${env.dpr}`);
     if (env.win[0] !== 1280 || env.win[1] !== 800) throw new Error(`视口不是 1280×800: ${env.win[0]}×${env.win[1]}`);
-    if (!(env.win[2] > env.win[0] && env.win[3] > env.win[1])) throw new Error(`outer 不大于 inner: ${env.win.join('×')}`);
+    // Linux 的 Chromium 可以没有横向窗口装饰（尤其 Xvfb 没有窗口管理器），
+    // outerWidth 与 innerWidth 相等是真实的浏览器行为；工具栏仍让 outerHeight 更大。
+    const framed = process.platform === 'linux'
+      ? env.win[2] >= env.win[0] && env.win[3] > env.win[1]
+      : env.win[2] > env.win[0] && env.win[3] > env.win[1];
+    if (!framed) throw new Error(`outer 不大于 inner: ${env.win.join('×')}`);
     if (!(env.screen[0] > env.win[0] && env.screen[1] > env.win[1])) throw new Error(`screen 不大于视口: ${env.screen.join('×')}`);
     return `UA 干净 / Worker 干净 / dpr=1 / outer>inner / screen=${env.screen[0]}×${env.screen[1]}（avail ${env.screen[3]}）`;
   });

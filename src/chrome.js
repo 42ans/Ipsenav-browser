@@ -4,7 +4,8 @@
  * 安全约定（这是真实的用户机器）：
  * - profile 永远在项目内 .ipsenav/profiles 下，绝不碰用户自己的 Chrome 配置；
  * - 只操作自己 spawn 的进程树；优先走 CDP Browser.close；
- * - 默认走「隔离桌面」：内核按有头渲染，窗口落在非输入桌面上，操作者看不见；
+ * - 默认走「隔离显示」：Windows 用隐藏桌面，Linux 用私有 Xvfb；内核按有头渲染，
+ *   窗口不在操作者当前的桌面上；
  *   显式 `--headed` 才在用户桌面开窗，`--headless` 保留为兜底。
  *
  * Windows 注意：chrome.exe 启动后会立刻返回，真正的浏览器进程是它的子进程，
@@ -20,7 +21,8 @@ import { PROFILES_DIR, TEMP_PROFILES_DIR } from './paths.js';
 import { acquireProfileLock, clearStaleChromeArtifacts, normalizeProfileName, resolveProfileDir } from './profile.js';
 import { CDP } from './cdp.js';
 import { sleep } from './util.js';
-import { desktopHostSupport, launchOnDesktop } from './desktop.js';
+import { displayHostSupport, launchOnDisplay } from './display.js';
+import { killProfileProcesses } from './linux/process.js';
 import { env, envLabel } from './identity.js';
 
 /**
@@ -142,7 +144,7 @@ export function resolveLaunchMode({ mode, headless } = {}) {
     return fromEnv;
   }
 
-  if (process.platform === 'win32' && desktopHostSupport().available) return 'isolated';
+  if (displayHostSupport().available) return 'isolated';
   return 'headless';
 }
 
@@ -250,21 +252,37 @@ export async function launchChrome({
   const requestedMode = resolveLaunchMode({ mode, headless });
   let finalMode = requestedMode;
   let fallbackReason = null;
+  const support = displayHostSupport();
 
-  // 隔离桌面不可用时：默认路径降级到无头并明确告警；显式要求则硬失败，
+  // 隔离显示不可用时：默认路径降级到无头并明确告警；显式要求则硬失败，
   // 绝不"悄悄"退化成另一个环境（那会让页面的 UA/屏幕在无提示的情况下变掉）。
   if (requestedMode === 'isolated') {
-    const support = desktopHostSupport();
     if (!support.available) {
       const explicitlyRequested =
         mode === 'isolated' || env('LAUNCH_MODE') === 'isolated';
       if (explicitlyRequested) {
-        throw new Error(`要求隔离桌面但不可用：${support.reason}`);
+        throw new Error(`要求隔离显示但不可用：${support.reason}`);
       }
       fallbackReason = support.reason;
-      process.emitWarning(`隔离桌面不可用，回退到 headless：${support.reason}`, 'IpsenavLaunchWarning');
+      process.emitWarning(`隔离显示不可用，回退到 headless：${support.reason}`, 'IpsenavLaunchWarning');
       finalMode = 'headless';
     }
+  } else if (
+    requestedMode === 'headless'
+    && !mode
+    && headless === undefined
+    && !env('LAUNCH_MODE')
+    && !support.available
+  ) {
+    fallbackReason = support.reason;
+    process.emitWarning(`隔离显示不可用，回退到 headless：${support.reason}`, 'IpsenavLaunchWarning');
+  }
+
+  if (process.platform === 'linux' && finalMode === 'visible' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
+    throw new Error('visible 需要当前 Linux 图形会话的 DISPLAY 或 WAYLAND_DISPLAY；无显示环境请用默认 isolated 或无头模式，登录改用 cookie 导入');
+  }
+  if (process.platform === 'linux' && typeof process.getuid === 'function' && process.getuid() === 0) {
+    throw new Error('Chromium 不能以 root 使用沙箱运行；请换成普通用户，不要用 --no-sandbox 绕过');
   }
 
   // 命名 profile：固定目录 + 锁，跨会话保留；否则一次性临时目录（默认）。
@@ -293,7 +311,8 @@ export async function launchChrome({
     await sweepStaleProfiles();
     profileDir = await mkdtemp(path.join(TEMP_PROFILES_DIR, 'run-'));
   }
-  const args = buildArgs({ mode: finalMode, width, height, profileDir, extensions, extensionRuntime, debugPort: await pickDebugPort() });
+  const debugPort = await pickDebugPort();
+  const args = buildArgs({ mode: finalMode, width, height, profileDir, extensions, extensionRuntime, debugPort });
 
   let proc = null;
   let host = null;
@@ -301,7 +320,7 @@ export async function launchChrome({
 
   if (finalMode === 'isolated') {
     try {
-      host = await launchOnDesktop({ binary, args, profileDir });
+      host = await launchOnDisplay({ binary, args, profileDir, width, height });
     } catch (error) {
       // 宿主没起来时 profile 目录已经建了，别把它留成"看似活跃"的残留。
       await disposeProfile({ profileDir, persistent, lock: profileLock });
@@ -324,8 +343,19 @@ export async function launchChrome({
   const deadline = Date.now() + 25000;
   let port = null;
   let wsPath = '/devtools/browser';
+  let browserWsUrl = null;
 
   while (Date.now() < deadline) {
+    // Linux 的 Chromium 157 在本机实测不落 DevToolsActivePort，但调试端点已经可用。
+    // 端口本来就是本进程挑的，直接向它要 WebSocket 地址，不依赖那个文件。
+    if (process.platform === 'linux' && debugPort > 0) {
+      const endpoint = await readBrowserEndpoint(debugPort);
+      if (endpoint) {
+        port = debugPort;
+        browserWsUrl = endpoint;
+        break;
+      }
+    }
     if (existsSync(portFile)) {
       const content = await readFile(portFile, 'utf8').catch(() => '');
       const lines = content.split('\n').map((line) => line.trim());
@@ -340,13 +370,15 @@ export async function launchChrome({
   }
 
   if (!port) {
+    const launchTail = (stderr || host?.stderr?.() || '').trim().slice(-2500);
+    const hint = linuxLaunchHint({ binary, launchTail });
     await host?.stop().catch(() => {});
     await killChromeProcesses(profileDir);
     await disposeProfile({ profileDir, persistent, lock: profileLock });
-    throw new Error(`等待 DevToolsActivePort 超时。stderr: ${stderr.split('\n').slice(-3).join(' ')}`);
+    throw new Error(`等待 DevToolsActivePort 超时。stderr: ${launchTail}${hint ? `。${hint}` : ''}`);
   }
 
-  const browserWsUrl = `ws://127.0.0.1:${port}${wsPath}`;
+  browserWsUrl ??= `ws://127.0.0.1:${port}${wsPath}`;
 
   const close = async () => {
     try {
@@ -423,8 +455,23 @@ export async function launchChrome({
     requestedMode,
     fallbackReason,
     desktop: host?.desktop ?? null,
+    backend: host?.backend ?? null,
+    displayTransport: host?.transport ?? null,
     extensions: [...extensions],
   };
+}
+
+async function readBrowserEndpoint(port) {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/json/version`, {
+      signal: AbortSignal.timeout(750),
+    });
+    if (!response.ok) return null;
+    const info = await response.json();
+    return typeof info.webSocketDebuggerUrl === 'string' ? info.webSocketDebuggerUrl : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -462,8 +509,8 @@ async function waitPortGone(port, timeoutMs) {
  * 兜底：只杀命令行里带我们这个 profileDir 的进程——
  * 等价于"只关我们自己的那一个实例"，不会碰用户正在用的 Chrome。
  *
- * 崩溃恢复、cleanup 与测试都复用它；POSIX 上按命令行匹配（pkill -f）。
- * 找不到 pkill 时静默返回，让调用方继续走端口判断。
+ * 崩溃恢复、cleanup 与测试都复用它。Linux 只认 /proc 中的完整 profile 参数；
+ * 其它 POSIX 平台仍是 pkill -f 的兜底，找不到 pkill 时静默返回。
  */
 export async function killChromeProcesses(profileDir) {
   if (process.platform === 'win32') {
@@ -483,6 +530,10 @@ export async function killChromeProcesses(profileDir) {
     });
     return;
   }
+  if (process.platform === 'linux') {
+    await killProfileProcesses(profileDir).catch(() => {});
+    return;
+  }
   await new Promise((resolve) => {
     try {
       const child = spawn('pkill', ['-f', '--', profileDir], { stdio: 'ignore' });
@@ -492,6 +543,23 @@ export async function killChromeProcesses(profileDir) {
       resolve();
     }
   });
+}
+
+/** 把常见启动失败翻译成能照做的提示；没有把握的文本保持原样。 */
+function linuxLaunchHint({ binary, launchTail }) {
+  if (process.platform !== 'linux' || !launchTail) return '';
+  if (/Running as root without --no-sandbox|zygote.*--no-sandbox/i.test(launchTail)) {
+    return 'Chromium 不能以 root 使用沙箱运行；请换成普通用户，不要用 --no-sandbox 绕过';
+  }
+  if (/No usable sandbox|namespace sandbox|Failed to create.*sandbox/i.test(launchTail)) {
+    return 'Chromium 沙箱不可用；请在系统允许非特权用户命名空间后重试，或通过 up --system 使用系统 Chrome';
+  }
+  if (/error while loading shared libraries: ([^:]+)/i.test(launchTail)) {
+    const library = launchTail.match(/error while loading shared libraries: ([^:]+)/i)[1];
+    return `缺少 Chromium 运行库 ${library}；安装系统依赖后再试，可用 ipsenav doctor 查看`;
+  }
+  if (/Permission denied/i.test(launchTail) && binary) return `无法执行 ${binary}；检查文件执行权限`;
+  return '';
 }
 
 /**

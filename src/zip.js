@@ -6,7 +6,7 @@
  */
 
 import { inflateRawSync, crc32 } from 'node:zlib';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const SIG_EOCD = 0x06054b50;
@@ -34,6 +34,8 @@ export function extractZip(buffer, destDir) {
     const nameLength = buffer.readUInt16LE(cursor + 28);
     const extraLength = buffer.readUInt16LE(cursor + 30);
     const commentLength = buffer.readUInt16LE(cursor + 32);
+    const madeBy = buffer.readUInt16LE(cursor + 4) >> 8;
+    const externalAttributes = buffer.readUInt32LE(cursor + 38);
     const localOffset = buffer.readUInt32LE(cursor + 42);
     const name = buffer.toString('utf8', cursor + 46, cursor + 46 + nameLength);
 
@@ -68,6 +70,12 @@ export function extractZip(buffer, destDir) {
 
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, content);
+    // Unix 归档的权限位在外部属性的高 16 位。只取普通权限位，
+    // 明确不恢复 setuid/setgid；Windows 上 chmod 的语义不同，跳过。
+    if (process.platform !== 'win32' && madeBy === 3) {
+      const mode = (externalAttributes >>> 16) & 0o777;
+      if (mode) chmodSync(target, mode);
+    }
     extracted += 1;
   }
 

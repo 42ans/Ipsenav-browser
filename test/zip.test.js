@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, stat } from 'node:fs/promises';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { extractZip, listZip } from '../src/zip.js';
 
@@ -30,13 +30,14 @@ function buildZip(entries) {
 
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(entry.madeBy ?? 20, 4);
     central.writeUInt16LE(20, 6);
     central.writeUInt16LE(method, 10);
     central.writeUInt32LE(crc, 16);
     central.writeUInt32LE(data.length, 20);
     central.writeUInt32LE(content.length, 24);
     central.writeUInt16LE(name.length, 28);
+    if (entry.mode !== undefined) central.writeUInt32LE((entry.mode << 16) >>> 0, 38);
     central.writeUInt32LE(offset, 42);
 
     locals.push(local, name, data);
@@ -84,6 +85,21 @@ test('extractZip：拒绝路径穿越', async () => {
 test('listZip：列出条目名', () => {
   const zip = buildZip([{ name: 'x/y.txt', content: '1' }]);
   assert.deepEqual(listZip(zip), ['x/y.txt']);
+});
+
+test('extractZip：在 POSIX 上恢复执行位，且不授予 setuid', { skip: process.platform === 'win32' }, async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'ipsenav-zip-mode-'));
+  try {
+    const zip = buildZip([
+      { name: 'bin/chrome', content: 'stub', madeBy: 3 << 8 | 20, mode: 0o104755 },
+      { name: 'README', content: 'text', madeBy: 3 << 8 | 20, mode: 0o100644 },
+    ]);
+    extractZip(zip, dir);
+    assert.equal((await stat(path.join(dir, 'bin/chrome'))).mode & 0o7777, 0o755);
+    assert.equal((await stat(path.join(dir, 'README'))).mode & 0o777, 0o644);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('extractZip：损坏的归档报错', () => {

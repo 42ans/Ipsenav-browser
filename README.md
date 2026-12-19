@@ -4,18 +4,18 @@
 
 `ipsenav-browser-core` 是 Ipsenav 的浏览器引擎和自动化包。它把一个真实、固定版本的 Chromium 提供给脚本、流水线和自建宿主，入口是 `ipsenav` 命令和 stdio JSON-RPC。
 
-运行时零第三方依赖，只要求 Node.js 22+；Chromium 的版本与校验值固定在包内，由 `ipsenav up` 获取。
+运行时零第三方依赖，只要求 Node.js 22+；支持 Windows 10/11 与 Linux x64（glibc）。Chromium 的版本与校验值固定在包内，由 `ipsenav up` 获取。
 
 ## 能力
 
 | 方向 | 内容 |
 |---|---|
-| **指纹与输入** | Chromium 跑在 Windows 隔离桌面，内核为有头模式。`navigator.webdriver` 为 `false`，页面与 Worker 的 UA 不含 `HeadlessChrome`。移动带轨迹、过冲与小修正，按键有间隔，支持 IME、双击、三击与拖拽；输入走 CDP，不移动系统光标 |
+| **指纹与输入** | Chromium 跑在 Windows 隐藏桌面或 Linux 私有 Xvfb，内核为有头模式。`navigator.webdriver` 为 `false`，页面与 Worker 的 UA 不含 `HeadlessChrome`。移动带轨迹、过冲与小修正，按键有间隔，支持 IME、双击、三击与拖拽；输入走 CDP，不移动系统光标 |
 | **动作** | `act` 按时间轴执行导航、鼠标、键盘、填表、等待、滚动、拖拽、对话框、上传下载、标签页、iframe、视口与 `eval` |
 | **观察** | `observe` 提供 `outline`、`compact`、`focus`、`semantic`、`cursor`、`thumb`、`region` 与 `ocr`。定位级别为 `ref`、`selector`、`role+name`、`text`、`point:[x,y]` |
 | **抽取** | `extract` 读取 `fields`、`table`、`links` 与 `text`，在隔离世界执行，不调用模型，可按字符预算截断 |
 | **断言与诊断** | `assert` 检查文本、节点、URL、标题、表达式与控制台、CSP、网络错误计数；`devtools` 查看控制台、未捕获异常、CSP 违规与失败请求；`state` 和 `events` 提供会话状态与增量事件 |
-| **会话与身份** | 临时或持久 profile；登录态由扩展导出或可见窗口导入，只导 cookie；`vault` 凭据经 DPAPI 加密，`fill({secret})` 在执行时解密 |
+| **会话与身份** | 临时或持久 profile；登录态由扩展导出或可见窗口导入，只导 cookie；`vault` 凭据由 Windows DPAPI 或 Linux Secret Service 保护，`fill({secret})` 在执行时解密 |
 | **媒体与扩展** | 截图支持视口、整页、元素与裁剪；录屏输出带正确时长的 `.webm`，不依赖 ffmpeg；扩展来源包括目录、`.zip`、`.crx` 与 Web Store ID |
 | **恢复** | 浏览器被杀或崩溃后，下一次调用会在同一 profile 上重启并回到原 URL，不重放已执行的步骤 |
 
@@ -84,7 +84,7 @@ npm install -g .\ipsenav-browser-core-0.23.0.tgz
 ipsenav up
 ```
 
-离线环境下 Chromium 可由 `ipsenav up --from <chrome-win64.zip>` 安装，或由 `ipsenav up --system` 登记系统浏览器。
+离线环境下 Chromium 可由 `ipsenav up --from <chrome-平台.zip>` 安装，或由 `ipsenav up --system` 登记系统浏览器。Linux 需要先安装 Chromium 的系统运行库和字体；`isolated` 还需要 Xvfb。`ipsenav doctor` 会列出缺少的运行库。
 
 ### 源码
 
@@ -114,7 +114,7 @@ ipsenav serve                                                # stdio JSON-RPC
 ```bash
 ipsenav observe --url https://www.saucedemo.com/ --profile work
 ipsenav login --profile work --browser   # 可见窗口中登录，只把 cookie 写进 profile
-ipsenav vault set saucedemo               # 从标准输入读取凭据，DPAPI 加密保存
+ipsenav vault set saucedemo               # 从标准输入读取凭据，存入系统密钥库
 ipsenav ext install ./my-extension        # 也接受 Web Store ID、.crx 与 .zip
 ipsenav cleanup                           # 清理临时 profile 与系统痕迹
 ```
@@ -130,7 +130,7 @@ Get-Content -Raw .\ipsenav-login.json | ipsenav login --profile work
 Ipsenav 在本机运行 Node.js 进程和 Chromium，按调用访问网页、执行页面脚本、读写文件并保存登录态。它不是沙箱，不用于隔离不可信网页或第三方代码。
 
 - `ipsenav up` 下载并校验钉版本 Chromium，也支持本地归档与系统浏览器。状态目录保存浏览器文件、profile、缓存与下载文件；截图和录屏写到调用指定的位置。默认状态目录是包根下的 `.ipsenav/`，包根不可写时改用用户主目录下的 `.ipsenav/`。
-- 持久 profile 保存 cookie、localStorage、IndexedDB、缓存和扩展数据。登录导入只复制 cookie，不读取密码。`vault` 使用 Windows DPAPI 按当前用户加密，不抵御以同一用户身份运行的代码。
+- 持久 profile 保存 cookie、localStorage、IndexedDB、缓存和扩展数据。登录导入只复制 cookie，不读取密码。`vault` 在 Windows 使用 DPAPI 按当前用户加密，在 Linux 使用系统 Secret Service；两者都不抵御以同一用户身份运行的代码。Windows DPAPI 条目不能在 Linux 解开。
 - 页面会执行自己的脚本。`eval` 执行调用方给出的表达式；扩展代码获得 Chrome 授予的权限。上传的文件、下载的内容和扩展来源由调用方负责。
 - 配置 `IPSENAV_LLM_API_KEY` 并调用 `brief` 或 `ask` 时，页面摘录会发往指定的模型服务。仓库没有遥测或使用统计上报；下载 Chromium、按 Web Store ID 获取扩展会连接 Google 的相应服务。
 - 浏览器仿真减少部分可观测差异，不保证通过人机验证、不被识别或保持匿名。GPL-3.0-or-later 是许可条款，不是安全审计或担保。
@@ -150,8 +150,9 @@ test-support/ 测试辅助
 
 ## 系统要求与边界
 
-- **系统**：Windows 10 / 11；隔离桌面与系统 OCR 是 Windows 特性，其它平台缺少这两项。Node.js 22+，运行时零第三方依赖。磁盘约 300 MB，其中钉版本 Chromium 约 210 MB。
-- **运行方式**：不需要管理员权限，不干扰日常使用的浏览器。默认 Chrome 运行在隔离桌面，窗口不出现在屏幕、任务栏或 Alt+Tab；`--headed` 在当前桌面开窗，`--headless` 是无头兜底，指纹会退化。
+- **系统**：Windows 10 / 11 或 Linux x64（glibc，已在 Ubuntu 24.04 验证）。Node.js 22+，运行时零第三方依赖。磁盘约 300 MB，其中钉版本 Chromium 约 210 MB。Linux 需要 Chromium 的系统运行库、字体和 Xvfb；无需提前安装 Chrome。不要把 Chromium 以 root 运行，也不要关闭它的沙箱；`ipsenav doctor` 检查缺库、Xvfb 和当前用户。
+- **运行方式**：不需要管理员权限，不干扰日常使用的浏览器。默认的 `isolated` 在 Windows 使用隐藏桌面，在 Linux 使用每会话独立的私有 Xvfb；窗口不出现在屏幕、任务栏或 Alt+Tab。`--headed` 在当前桌面开窗，`--headless` 是无头兜底，指纹会退化。Xvfb 通常只监听带一次性 cookie 的 Unix 套接字；`/tmp/.X11-unix` 不可写时（例如 WSLg）隔离模式默认失败，修复目录权限，或显式设置 `IPSENAV_XVFB_TCP=1` 才使用带随机 cookie 的 TCP 回退。Xvfb 的 TCP 监听覆盖本机接口，不能只绑定回环地址，启用时应让防火墙限制这些端口。
+- **Linux 差异**：Xvfb 没有完整窗口管理器，窗口装饰和 `outerWidth` 可能不同于桌面 Chrome；渲染通常走软件 GPU。会话仍然是真实的有头 Chromium，但页面指纹不等同于 Windows 隐藏桌面或原生 Linux 桌面。Linux 没有 WinRT OCR，需要设置 `IPSENAV_OCR_CMD` 指向实现约定 JSON 接口的外部命令。
 - **登录态**：不连接日常浏览器，不复制日常 profile。登录态只通过扩展导出或内置可见窗口进入，且只导 cookie、不导密码。
 - **拖拽**：HTML5 拖拽可以投放，`dragstart` 与 `dragend` 无法合成。
 - **未实现**：帧级流式输出、跨进程 iframe 的原生定位、容器隔离。

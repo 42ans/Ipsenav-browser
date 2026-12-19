@@ -471,7 +471,7 @@ function clickHint(step, point) {
 
 async function fill(session, step, seed, timing) {
   // 兼容两种写法：契约里是 text，Playwright 惯例是 value；LLM 常写错，别让它静默变空操作。
-  // secret 优先：凭据只在这一刻从 DPAPI 解出来，不进 act 的返回结果。
+  // secret 优先：凭据只在这一刻从系统凭据库解出来，不进 act 的返回结果。
   let text = String(step.text ?? step.value ?? '');
   if (step.secret) text = await getSecret(step.secret);
   const clicked = await click(session, { ...step, op: 'click' }, seed, timing);

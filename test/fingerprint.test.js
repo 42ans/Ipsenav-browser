@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Session } from '../src/session.js';
-import { automationFlagActive } from '../src/chrome.js';
+import { AUTOMATION_FLAG, automationFlagActive, buildArgs } from '../src/chrome.js';
 
 const original = process.env.IPSENAV_NO_AUTOMATION_FLAG;
 
@@ -31,15 +31,19 @@ test('默认启动：navigator.webdriver 为 false，且视口不受影响', asy
   }
 });
 
-test('逃生阀：IPSENAV_NO_AUTOMATION_FLAG=1 时不加开关，webdriver 回到 true', async () => {
+test('逃生阀：IPSENAV_NO_AUTOMATION_FLAG=1 时不再传 AutomationControlled 开关', async () => {
   process.env.IPSENAV_NO_AUTOMATION_FLAG = '1';
   assert.equal(automationFlagActive(), false);
+  assert.ok(!buildArgs({ mode: 'headless' }).includes(AUTOMATION_FLAG));
 
-  const session = await Session.open({ headless: true });
-  try {
-    assert.equal(await session.eval('navigator.webdriver'), true);
-  } finally {
-    await session.close();
+  // 157 的 Linux 构建即使不带这个开关也报告 false；Windows 的对照才验证开关的页面效果。
+  if (process.platform === 'win32') {
+    const session = await Session.open({ headless: true });
+    try {
+      assert.equal(await session.eval('navigator.webdriver'), true);
+    } finally {
+      await session.close();
+    }
   }
 });
 
