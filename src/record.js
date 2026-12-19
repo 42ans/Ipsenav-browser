@@ -205,6 +205,10 @@ export class Recorder {
       this.recSession = attached.sessionId;
       await this.session.cdp.send('Runtime.enable', {}, this.recSession);
       await this.session.cdp.send('Runtime.addBinding', { name: '__ipsenavChunk' }, this.recSession);
+      // createTarget 带 URL 时，attach 先于新文档提交完成的情况确实存在。若这时求值，
+      // 会落在初始 about:blank（不是安全上下文）并误报 WebCodecs 不可用。等 recorder.html
+      // 真正成为当前文档后才注入脚本。
+      await this.#waitForRecorderPage(20_000);
 
       // 窗口挪到屏幕外：仍然"可见"（编码器照跑），但不挡页面、不打扰操作者。
       await this.#moveOffscreen();
@@ -498,5 +502,26 @@ export class Recorder {
     } finally {
       if (timer) clearTimeout(timer);
     }
+  }
+
+  async #waitForRecorderPage(timeoutMs) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      try {
+        const result = await this.session.send('Runtime.evaluate', {
+          expression: `({
+            ready: document.readyState,
+            recorder: location.protocol === 'file:' && location.pathname.endsWith('/recorder.html'),
+          })`,
+          returnByValue: true,
+        }, this.recSession);
+        const value = result.result?.value;
+        if (value?.recorder && value.ready !== 'loading') return;
+      } catch {
+        // 文档切换时默认执行上下文会短暂不可用，重试到目标页提交。
+      }
+      await sleep(50);
+    }
+    throw new IpsenavError(Codes.TIMEOUT, '录屏页没有在限定时间内加载完成');
   }
 }
