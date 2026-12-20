@@ -2,9 +2,9 @@
 
 # Ipsenav 浏览器核心
 
-`ipsenav-browser-core` 是 Ipsenav 的浏览器引擎和自动化包。它把真实浏览器提供给脚本、流水线和自建宿主，入口是 `ipsenav` 命令和 stdio JSON-RPC。默认沿用固定版本 Chromium 的选择顺序，也可以显式选择系统 Chrome、固定 Chromium、系统 Firefox 或固定版本 Firefox。
+`ipsenav-browser-core` 是 Ipsenav 的浏览器引擎和自动化包。它把真实浏览器提供给脚本、流水线和自建宿主，入口是 `ipsenav` 命令和 stdio JSON-RPC。默认沿用固定版本 Chromium 的选择顺序，也可以显式选择系统 Chrome、固定 Chromium、系统 Firefox 或固定版本 Firefox。Firefox 的两个模式当前只在 Linux x64 开放，Windows 与其他平台暂时禁用。
 
-运行时零第三方依赖，只要求 Node.js 22+；支持 Windows 10/11 与使用 glibc 的 Linux x64。Chromium 与 Firefox 的版本与校验值都固定在包内，分别由 `ipsenav up` 与 `ipsenav up --firefox` 获取。
+运行时零第三方依赖，只要求 Node.js 22+；支持 Windows 10/11 与使用 glibc 的 Linux x64。Chromium 与 Firefox 固定运行时的版本与校验值都固定在包内，分别由 `ipsenav up` 与 `ipsenav up --firefox` 获取；Firefox 条目当前只包含 Linux x64。
 
 按任务组织的完整操作说明见[用户手册](https://github.com/42ans/Ipsenav-browser/blob/main/MANUAL.md)，覆盖基本概念、安装、配置、命令行、stdio JSON-RPC、各动作原语的字段与示例、观察、抽取、登录、扩展、恢复、Firefox 边界、易错点与完整示例。安装后可运行 `ipsenav help` 查看章节目录，运行 `ipsenav help <paramid>` 读取单个章节。
 
@@ -15,7 +15,7 @@
 | 方向 | 内容 |
 |---|---|
 | **Chromium 指纹与输入** | Chromium 跑在 Windows 隐藏桌面或 Linux 私有 Xvfb，内核为有头模式。`navigator.webdriver` 为 `false`，页面与 Worker 的 UA 不含 `HeadlessChrome`。移动带轨迹、过冲与小修正，按键有间隔，支持 IME、双击、三击与拖拽；输入走 CDP，不移动系统光标 |
-| **Firefox 后端** | 通过 WebDriver BiDi 驱动固定版本 Firefox 与 geckodriver，由 `browser_mode` 或 `IPSENAV_BROWSER_MODE` 显式选择。支持导航、观察与 `ref`、点击与填表、抽取、上传下载、对话框、诊断、截图、原生 WebM 录屏、本地 WebExtension 与登录窗口。能力边界见下文 |
+| **Firefox 后端** | 当前仅 Linux x64 可用。通过 WebDriver BiDi 驱动固定版本 Firefox 与 geckodriver，由 `browser_mode` 或 `IPSENAV_BROWSER_MODE` 显式选择。支持导航、观察与 `ref`、点击与填表、抽取、上传下载、对话框、诊断、截图、原生 WebM 录屏、本地 WebExtension 与登录窗口。能力边界见下文 |
 | **动作** | `act` 按时间轴执行导航、鼠标、键盘、填表、等待、滚动、拖拽、对话框、上传下载、标签页、iframe、视口与 `eval` |
 | **观察** | `observe` 提供 `outline`、`compact`、`focus`、`semantic`、`cursor`、`thumb`、`region` 与 `ocr`。定位级别为 `ref`、`selector`、`role+name`、`text`、`point:[x,y]` |
 | **抽取** | `extract` 读取 `fields`、`table`、`links` 与 `text`，在隔离世界执行，不调用模型，可按字符预算截断 |
@@ -128,10 +128,10 @@ node src/cli.js help
 | 默认自动化 | `ipsenav up` | 下载、校验并安装固定版本 Chromium |
 | 已有本地 Chromium 归档 | `ipsenav up --from <chrome-平台.zip>` | 离线校验并安装固定版本 Chromium |
 | 使用已安装的 Chrome | `ipsenav up --system` 或 `ipsenav up --chrome <路径>` | 登记系统浏览器，不下载 |
-| 运行 Firefox 后端 | `ipsenav up --firefox` | 下载并安装固定版本 Firefox 162.0.1 与 geckodriver 0.37.1 |
-| 离线安装 Firefox | `ipsenav up --firefox --from <firefox-归档> --from-driver <geckodriver-归档>` | 从本地归档安装 Firefox 与驱动 |
+| 运行 Firefox 后端（仅 Linux x64） | `ipsenav up --firefox` | 下载并解包固定版本 Firefox 162.0.1 与 geckodriver 0.37.1 |
+| 离线解包 Firefox（仅 Linux x64） | `ipsenav up --firefox --from <firefox-归档> --from-driver <geckodriver-归档>` | 从本地 Firefox 归档与驱动归档解包 |
 
-`ipsenav up --firefox` 只安装运行时，不改变浏览器后端。启用 Firefox 时在 `config.json` 写入 `"browser_mode": "firefox"`，或设置环境变量 `IPSENAV_BROWSER_MODE=firefox`。系统 Chrome 自动选择与 `browser_mode` 的完整规则见用户手册。
+`ipsenav up --firefox` 只在 Linux x64 可用，下载并解包运行时，不改变浏览器后端。Linux 使用官方 Firefox 162.0.1 `tar.xz` 归档与 geckodriver 0.37.1 `tar.gz` 归档，校验固定摘要后解包到状态目录的缓存；也支持本地归档与已解包目录。Windows 与其他平台暂时禁用 Firefox：`up --firefox` 以错误退出，不下载也不创建运行时缓存；选择 `firefox` 或 `system-firefox` 也会直接报错，不查找系统 Firefox，也不回退 Chromium。启用 Firefox 时在 `config.json` 写入 `"browser_mode": "firefox"`，或设置环境变量 `IPSENAV_BROWSER_MODE=firefox`。系统 Chrome 自动选择与 `browser_mode` 的完整规则见用户手册。
 
 Linux 需要先安装 Chromium 的系统运行库与字体，默认 `isolated` 模式还需要 Xvfb。Linux 的 OCR 通过 `IPSENAV_OCR_CMD` 接入外部命令，凭据库使用系统 Secret Service；`ipsenav doctor` 会列出缺少的运行库与不可用的能力。
 
@@ -232,7 +232,7 @@ DSH 插件的每次浏览器工具调用都会把 `IPSENAV_HOME` 设为该会话
 }
 ```
 
-四个取值与回退范围如下：
+四个取值与回退范围如下。`system-firefox` 与 `firefox` 当前只在 Linux x64 可用：
 
 | 值 | 使用的后端 | 不可用时 |
 |---|---|---|
@@ -241,33 +241,31 @@ DSH 插件的每次浏览器工具调用都会把 `IPSENAV_HOME` 设为该会话
 | `system-firefox` | 系统 Firefox，驱动使用 `geckodriver` | 系统 Firefox 缺失时回退到固定版本 Firefox；两者都没有则报错。找到系统 Firefox 但完全没有 geckodriver 时明确报错，提示运行 `ipsenav up --firefox` |
 | `firefox` | 固定版本 Firefox 与 geckodriver | 直接报错，不回退系统 Firefox；先运行 `ipsenav up --firefox` |
 
+Windows、macOS 与 Linux arm64 选择 `system-firefox` 或 `firefox` 时直接报 `CONTAINER_ERROR`。即使系统装有 Firefox 或设置了 `IPSENAV_FIREFOX`、`IPSENAV_GECKODRIVER`，这些平台也不会查找、下载、解压或启动 Firefox，并且不会静默回退到 Chromium；需要改用 Chromium 模式。
+
 显式设置 `browser_mode` 或 `IPSENAV_BROWSER_MODE` 时，旧的运行时登记字段 `mode`、`chromePath` 不再决定后端。两者都不设置时继续按旧字段与固定版本缓存选择，因此不会因升级改变已有默认行为。`browser_mode` 在核心进程启动时读取，修改后需要重新运行命令或重启使用它的插件运行时。非法取值报 `CONFIG_INVALID`，不会静默回退到另一个后端。
 
-环境变量示例：
-
-```powershell
-$env:IPSENAV_BROWSER_MODE = "firefox"
-ipsenav doctor
-```
+在 Linux x64 上启用 Firefox 后端的示例：
 
 ```bash
 IPSENAV_BROWSER_MODE=system-firefox ipsenav doctor
+IPSENAV_BROWSER_MODE=firefox ipsenav doctor
 ```
 
-`IPSENAV_FIREFOX` 与 `IPSENAV_GECKODRIVER` 可以把固定版本 Firefox 的查找指向本地已解包的可执行文件，用于离线安装与测试；它们不改变所选后端。`ipsenav doctor` 会显示生效的模式、请求值、来源与是否发生回退。
+Windows 与其他平台继续使用 `chromium`、`system-chrome` 或默认自动选择。`IPSENAV_FIREFOX` 与 `IPSENAV_GECKODRIVER` 只在 Linux x64 生效，可以把固定版本 Firefox 的查找指向本地已解包的可执行文件，用于离线安装与测试；它们不改变所选后端，也不能在其他平台绕过限制。`ipsenav doctor` 会显示生效的模式、请求值、来源与是否发生回退。
 
 ### Firefox 后端的优势与已知缺陷
 
-Firefox 后端直接驱动固定版本 Firefox 162.0.1 与 geckodriver 0.37.1，通过 WebDriver BiDi 工作，不经过 CDP；Zen、Waterfox 等其他 Gecko 浏览器不在支持范围内。选择该后端前可按下文判断适用范围，逐项限制与替代见本节及用户手册的 `firefox` 章节。
+Firefox 后端目前只在 Linux x64 开放，直接驱动固定版本 Firefox 162.0.1 与 geckodriver 0.37.1，通过 WebDriver BiDi 工作，不经过 CDP；Zen、Waterfox 等其他 Gecko 浏览器不在支持范围内。选择该后端前可按下文判断适用范围，逐项限制与替代见本节及用户手册的 `firefox` 章节。
 
 #### 优势
 
 - 引擎真实。验证页面在 Firefox 中的布局、事件、UA 与 Web API 行为时，使用的是桌面 Firefox 本体。
 - 输入与录制经过浏览器自身。可信鼠标、键盘和触摸事件进入 Firefox 输入管线；`click` 的 `clicks:2/3` 在一条动作链中完成，可产生 `dblclick` 与递增 `detail`；录屏由 Firefox 原生 WebM 编码器写出。
-- 隔离与复用方式完整。支持 Windows 隐藏桌面、Linux 私有 Xvfb 与无头模式；命名 profile、登录窗口与 Firefox 原生 WebExtension 可复用登录态和扩展，profile 目录与 Chromium 分离。
+- 隔离与复用方式完整。支持 Linux 私有 Xvfb 与无头模式；命名 profile、登录窗口与 Firefox 原生 WebExtension 可复用登录态和扩展，profile 目录与 Chromium 分离。
 - 登录窗口复用已有 profile。Firefox 登录窗口克隆目标 profile 后登录，提交时替换目标并保留目标已有数据、持久 Cookie、Partitioned 分区属性、localStorage 与 IndexedDB；取消登录不修改目标。Secure 状态的 session Cookie 会跳过并报告。
 - 原生扩展可验证。本地未打包 WebExtension 可临时安装并验证 content script，本地签名 XPI 可由持久 profile 永久安装。
-- Windows 与 WSL2 Ubuntu 24.04 x64 均已实测；触摸会话在配置启动偏好后保持 5 个触点、`pointer: coarse`、`hover: none` 与触摸事件一致。
+- WSL2 Ubuntu 24.04 x64 已实测；Windows 的 Firefox 能力暂时关闭，不使用 Windows 隐藏桌面运行 Firefox。触摸会话在配置启动偏好后保持 5 个触点、`pointer: coarse`、`hover: none` 与触摸事件一致。
 
 #### 已知缺陷与替代
 
@@ -277,7 +275,7 @@ Firefox 后端直接驱动固定版本 Firefox 162.0.1 与 geckodriver 0.37.1，
 - 触摸模拟受启动期限制。普通会话调用 `viewport.set` 的 `device` 或 `touch` 会报 `UNSUPPORTED`。需要触摸时，由宿主设置 `IPSENAV_FIREFOX_TOUCH=1` 并重启运行时，或由核心调用方传 `touch:true` 后新建会话；触点固定为 5，会话中不能切换。需要动态切换或其它触点数时使用 Chromium 后端。该方案提供 Firefox 触摸会话，不等同于 iPhone 或 Chrome 手机。
 - Secure 状态的 session Cookie 无法安全持久化。Firefox BiDi 不返回 CHIPS 分区位，这类 Cookie 会被跳过并在结果中报告 `skippedSecureSession`；仅剩这类 Cookie 时登录提交报错并保留窗口。需要这类登录态时使用 Chromium 后端，或在持久 Firefox profile 中手动登录。CLI `login --file` 导入带 `partitionKey` 的条目同样跳过并报告 `skippedPartitioned`。
 - 自动化标志不可关闭。`navigator.webdriver` 在 Firefox 中为 `true`，标准开关与偏好不能关闭，本仓库不注入伪装；需要该值为 false 的场景应作为独立反检测项目评估。
-- 显示与可访问性存在边界。Windows 隐藏桌面没有 WebGL，Linux 私有 Xvfb 的 WebGL 由 Mesa llvmpipe 提供；封闭 shadow root 不能枚举，完整辅助功能树需要逐节点调用 classic 端点补齐，跨源 iframe 不保证顶层坐标点击；截图 `scale` 只接受 1。
+- 显示与可访问性存在边界。Linux 私有 Xvfb 的 WebGL 由 Mesa llvmpipe 提供；封闭 shadow root 不能枚举，完整辅助功能树需要逐节点调用 classic 端点补齐，跨源 iframe 不保证顶层坐标点击；截图 `scale` 只接受 1。
 
 ### Profile 的存储位置
 
@@ -295,10 +293,10 @@ Profile 根按以下优先级确定：
 
 Ipsenav 在本机运行 Node.js 进程以及 Chromium 或 Firefox 后端，按调用访问网页、执行页面脚本、读写文件并保存登录态。它不是沙箱，不用于隔离不可信网页或第三方代码。
 
-- `ipsenav up` 下载并校验钉版本 Chromium，`ipsenav up --firefox` 从 Mozilla 官方发布下载并校验 Firefox 与 geckodriver；两者都支持本地归档。状态目录保存配置、缓存、下载、临时文件与 profile；截图和录屏写到调用指定的位置。
+- `ipsenav up` 下载并校验钉版本 Chromium，`ipsenav up --firefox` 只在 Linux x64 从 Mozilla 官方归档下载并校验 Firefox 归档与 geckodriver，解包到缓存；两者都支持本地归档。Windows 与其他平台暂时禁用 Firefox 的下载、解压与启动，选择 Firefox 模式会报错。状态目录保存配置、缓存、下载、临时文件与 profile；截图和录屏写到调用指定的位置。
 - 持久 profile 保存 cookie、localStorage、IndexedDB、缓存和扩展数据；工作区被同步、提交或分享时，其中的登录态可能一起泄露。Chromium 的登录导入只复制 cookie；Firefox 登录窗口通过克隆 profile 保留已有的 cookie 与站点存储，两者都不读取密码。`vault` 在 Windows 使用 DPAPI 按当前用户加密，在 Linux 使用系统 Secret Service；两者都不抵御以同一用户身份运行的代码。Windows DPAPI 条目不能在 Linux 解开。
 - 页面会执行自己的脚本。`eval` 执行调用方给出的表达式；扩展代码获得对应 Chromium 或 Firefox 授予的权限。上传的文件、下载的内容和扩展来源由调用方负责。
-- 配置 `IPSENAV_LLM_API_KEY` 并调用 `brief` 或 `ask` 时，页面摘录会发往指定的模型服务。仓库没有遥测或使用统计上报；下载 Chromium、按 Web Store ID 获取扩展会连接 Google 的相应服务。启用 Firefox 后端时，运行时会从 Mozilla 官方发布下载 Firefox 与 geckodriver。
+- 配置 `IPSENAV_LLM_API_KEY` 并调用 `brief` 或 `ask` 时，页面摘录会发往指定的模型服务。仓库没有遥测或使用统计上报；下载 Chromium、按 Web Store ID 获取扩展会连接 Google 的相应服务。在 Linux x64 安装 Firefox 固定运行时，会从 Mozilla 官方归档下载 Firefox 归档，并从 Mozilla GitHub Release 下载 geckodriver；其他平台不会下载 Firefox。
 - 浏览器仿真减少部分可观测差异，不保证通过人机验证、不被识别或保持匿名。GPL-3.0-or-later 是许可条款，不是安全审计或担保。
 
 ## 源码结构
@@ -325,7 +323,7 @@ CHANGELOG.md  公开版本变更与升级要点
 - **Chromium 拖拽**：HTML5 拖拽可以投放，`dragstart` 与 `dragend` 无法合成。
 - **未实现**：帧级流式输出、跨进程 iframe 的原生定位、容器隔离。
 - **录屏**：编码器跑在同一浏览器的离屏窗口里，因此不额外开标签、不抢焦点；录屏期间会话不能关闭。
-- **Firefox 后端**：基于 geckodriver 的 WebDriver BiDi，支持隔离显示与无头启动、导航与历史、标签与跨源 frame、可信鼠标键盘与触摸输入、原子双击、观察与 ref、填表、抽取、上传下载、对话框、网络与控制台诊断、截图、原生 WebM 录屏、本地 WebExtension、内置登录窗口与 Cookie 往返。Firefox 的 profile 使用独立命名空间，不能与 Chromium 共用。当前仍不支持显式输入法组合、可信 HTML5 `drop`、Chrome CRX 与 Web Store 扩展、同一会话动态切换触摸、`navigator.webdriver=false`；完整辅助功能树仍需逐节点调用 classic 端点补齐，封闭 shadow root 不能枚举，Windows 隐藏桌面上没有 WebGL。Firefox 上的 `frame.select` 后用子 frame 上下文直接操作与输入，可处理跨源 iframe；不保证顶层坐标落入跨源 iframe。
+- **Firefox 后端**：当前只在 Linux x64 开放，Windows 与其他平台选择 Firefox 模式会报错，不下载也不启动。该后端基于 geckodriver 的 WebDriver BiDi，支持私有 Xvfb 隔离显示与无头启动、导航与历史、标签与跨源 frame、可信鼠标键盘与触摸输入、原子双击、观察与 ref、填表、抽取、上传下载、对话框、网络与控制台诊断、截图、原生 WebM 录屏、本地 WebExtension、内置登录窗口与 Cookie 往返。Firefox 的 profile 使用独立命名空间，不能与 Chromium 共用。当前仍不支持显式输入法组合、可信 HTML5 `drop`、Chrome CRX 与 Web Store 扩展、同一会话动态切换触摸、`navigator.webdriver=false`；完整辅助功能树仍需逐节点调用 classic 端点补齐，封闭 shadow root 不能枚举。Firefox 上的 `frame.select` 后用子 frame 上下文直接操作与输入，可处理跨源 iframe；不保证顶层坐标落入跨源 iframe。
 
 ## 相关插件
 

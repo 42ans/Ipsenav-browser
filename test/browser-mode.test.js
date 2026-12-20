@@ -15,7 +15,7 @@ import { configuredBrowserMode, resolveBrowser } from '../src/engine.js';
 import { STATE_DIR_NAME } from '../src/identity.js';
 
 const pinnedChrome = { engine: 'chromium', source: 'pinned', path: '/cache/chromium', version: '157.0.0.0', platform: 'win64' };
-const pinnedFirefox = { engine: 'firefox', source: 'pinned', firefoxPath: '/cache/firefox', driverPath: '/cache/geckodriver', version: '162.0.1', driverVersion: '0.37.1', platform: 'win64' };
+const pinnedFirefox = { engine: 'firefox', source: 'pinned', firefoxPath: '/cache/firefox', driverPath: '/cache/geckodriver', version: '162.0.1', driverVersion: '0.37.1', platform: 'linux64' };
 
 function deps(overrides = {}) {
   return {
@@ -25,6 +25,8 @@ function deps(overrides = {}) {
     resolvePinnedChrome: async () => null,
     resolvePinnedFirefox: async () => null,
     resolveChrome: async () => null,
+    platform: 'linux',
+    arch: 'x64',
     ...overrides,
   };
 }
@@ -104,6 +106,38 @@ test('firefox 只接受固定版本 Firefox，缺少时不回退系统 Firefox',
   assert.equal(selected.firefoxPath, pinnedFirefox.firefoxPath);
   assert.equal(selected.driverPath, pinnedFirefox.driverPath);
   assert.equal(selected.source, 'pinned');
+});
+
+test('Firefox 两个模式在 Windows、macOS 与 Linux arm64 上直接拒绝，不调用任何查找或启动依赖', async () => {
+  for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64'], ['linux', 'arm64']]) {
+    for (const mode of ['firefox', 'system-firefox']) {
+      const calls = [];
+      const record = (name, value) => async () => {
+        calls.push(name);
+        return value;
+      };
+      await assert.rejects(
+        () => resolveBrowser(
+          { envValue: mode },
+          deps({
+            platform,
+            arch,
+            findFirefox: () => { calls.push('findFirefox'); return '/system/firefox'; },
+            findGeckodriver: () => { calls.push('findGeckodriver'); return '/system/geckodriver'; },
+            resolvePinnedFirefox: record('resolvePinnedFirefox', pinnedFirefox),
+            resolvePinnedChrome: record('resolvePinnedChrome', pinnedChrome),
+            resolveChrome: record('resolveChrome', pinnedChrome),
+          }),
+        ),
+        (error) => error.code === 'CONTAINER_ERROR'
+          && /仅支持 Linux x64/.test(error.message)
+          && error.message.includes(`${platform} ${arch}`)
+          && /Chromium/.test(error.message)
+          && error.extra.browserMode === mode,
+      );
+      assert.deepEqual(calls, [], `${platform} ${arch} 的 ${mode} 不应触发任何运行时查找或回退`);
+    }
+  }
 });
 
 test('system-firefox 优先系统 Firefox 与 geckodriver，没有 Firefox 时回退固定版本 Firefox', async () => {

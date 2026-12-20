@@ -7,11 +7,11 @@
 ### 平台与浏览器后端
 
 - 新增 Linux x64 支持。隔离模式为每个会话启动私有 Xvfb，Linux 会话宿主负责浏览器与子进程的启动和清理；系统 OCR 由 `IPSENAV_OCR_CMD` 指定外部命令，凭据库使用系统 Secret Service。
-- 新增可选 Firefox 后端，通过 WebDriver BiDi 驱动固定版本 Firefox 162.0.1 与 geckodriver 0.37.1。`ipsenav up --firefox` 下载并校验运行时，也支持从本地归档或已解包目录安装。
+- 新增可选 Firefox 后端，通过 WebDriver BiDi 驱动固定版本 Firefox 162.0.1 与 geckodriver 0.37.1。Firefox 的两个模式与 `ipsenav up --firefox` 当前只在 Linux x64 开放；Windows、macOS 与 Linux arm64 暂时禁用，选择 Firefox 模式或在其他平台执行 `up --firefox` 会直接报错，不查找、不下载、不解包也不启动 Firefox。Linux x64 的 `up --firefox` 下载并校验官方归档，也从本地归档或已解包目录安装。
 - 新增 `config.json` 的 `browser_mode` 与 `IPSENAV_BROWSER_MODE`，取值为 `system-chrome`、`chromium`、`system-firefox` 与 `firefox`，环境变量优先。两者都未设置时保持原有自动选择顺序；显式模式不跨浏览器回退，非法值报 `CONFIG_INVALID`。
 - Firefox 后端支持导航、历史、标签、跨源 frame 子上下文、定位与观察、可信鼠标键盘、原子双击与三击、填表、抽取、上传下载、对话框、诊断、截图、原生 WebM 录屏、临时与持久 profile、本地原生 WebExtension 与触摸会话。触摸会话在启动时确定，触点固定为 5。
 - Firefox 内置登录窗口克隆目标 profile 后登录，提交时替换目标，保留目标已有数据、持久 Cookie、Partitioned 分区属性、localStorage 与 IndexedDB；取消不修改目标。Secure 状态的 session Cookie 会跳过并报告 `skippedSecureSession`。
-- Firefox 仍不支持显式输入法组合、可信 HTML5 `drop`、Chrome CRX 与 Web Store 扩展、同一会话内切换触摸以及 `navigator.webdriver=false`。Windows 隐藏桌面没有 WebGL，Firefox 的完整辅助功能树依赖逐节点补齐，截图 `scale` 只接受 1。
+- Firefox 仍不支持显式输入法组合、可信 HTML5 `drop`、Chrome CRX 与 Web Store 扩展、同一会话内切换触摸以及 `navigator.webdriver=false`。Firefox 的完整辅助功能树依赖逐节点补齐，截图 `scale` 只接受 1。
 
 ### 状态、配置与 Profile
 
@@ -24,12 +24,13 @@
 
 - 新增 `ipsenav help` 与 `ipsenav help <paramid>`，离线读取按任务与动作原语分章的 68 章用户手册；帮助入口不读取配置、不创建状态目录、不启动浏览器。仓库同时新增 `MANUAL.md`，随包帮助数据由它生成。
 - `ipsenav doctor` 报告实际主目录、状态目录、配置、Profile 根、后端、运行时、显示、输入、OCR、模型与凭据库状态；`--json` 不改变文本输出格式。`--chrome` 只覆盖本次检查使用的 Chromium。
-- `ipsenav up --firefox` 支持下载固定版本 Firefox 与 geckodriver，也支持本地归档与目录；`IPSENAV_FIREFOX` 与 `IPSENAV_GECKODRIVER` 可指向已有可执行文件。
+- `ipsenav up --firefox` 在 Linux x64 支持下载固定版本 Firefox 归档与 geckodriver，也支持本地归档与目录；`IPSENAV_FIREFOX` 与 `IPSENAV_GECKODRIVER` 只在该平台可指向已有可执行文件。其他平台直接拒绝。
 - 修正 CLI 对 `--extension-runtime` 与 `--allow-untrusted` 的解析。用户手册补齐 `doctor`、模型接口、Node 参考 SDK 以及模型请求超时不重试的说明。
 
 ### 修复
 
 - 修复录屏页在提交前注入编码器导致的启动竞态。
+- Firefox 后端与 `up --firefox` 暂时只在 Linux x64 开放。Windows 与其他平台不再提供 Firefox 固定运行时或运行安装器；选择 Firefox 模式、通过环境变量指向本地 Firefox 或执行 `up --firefox` 都会在下载、解包、创建 profile 和启动驱动之前被拒绝，继续使用 Chromium 后端。Windows 上此前测试启动 Firefox 留下的系统集成与 Mozilla 数据已清理。
 - Linux 缺少 `/tmp/.X11-unix` 时创建私有显示套接字目录；WSLg 等目录不可写环境仍提供显式且带随机 cookie 的 TCP 回退开关 `IPSENAV_XVFB_TCP=1`。
 - Firefox 的重复点击使用单条 BiDi 动作链，产生正确的 `dblclick` 与三击 `detail`。Firefox 的扩展、登录窗口与触摸路径按上述限制分派，不再套用 Chromium 专有流程。
 
@@ -37,5 +38,5 @@
 
 - 核心包版本从 `0.23.0` 升至 `0.24.0`。发布后全局安装使用 `npm install -g ipsenav-browser-core@latest`，随后运行 `ipsenav doctor` 确认实际版本、后端与运行时。
 - 0.23.0 及更早版本把 `IPSENAV_HOME` 当作状态目录本身。升级到 0.24.0 后，该变量指向主目录。需要保留命名 Profile 与登录态时，在升级前把旧 `<Profile 根>/<名字>/` 复制到新位置，通常为 `<主目录>/.ipsenav/profiles/<名字>/`，或通过 `profileHome`、`IPSENAV_PROFILE_HOME` 指向旧目录。升级不会自动迁移 profile。
-- 新后端与浏览器模式不改变未配置时的默认选择。需要 Firefox 时再运行 `ipsenav up --firefox` 并设置 `browser_mode` 或 `IPSENAV_BROWSER_MODE`。
+- 新后端与浏览器模式不改变未配置时的默认选择。需要 Firefox 时在 Linux x64 运行 `ipsenav up --firefox` 并设置 `browser_mode` 或 `IPSENAV_BROWSER_MODE`；Windows 与其他平台暂时只使用 Chromium 后端。
 - DeepSeek Harness 插件 0.13.0 依赖核心 `^0.24.0`，当前同样尚未发布。发布后更新插件会一并取得匹配的核心；插件的状态与 Profile 迁移步骤见插件仓库的 `CHANGELOG.md` 与 README。

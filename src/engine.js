@@ -2,8 +2,9 @@
  * 浏览器后端选择：config.json 的 browser_mode 与环境变量 IPSENAV_BROWSER_MODE。
  *
  * 优先级：环境变量 > config.json > 既有自动顺序。显式模式只会在规定范围内回退，
- * 不跨浏览器静默回退：system-chrome 回退到固定 Chromium，system-firefox 回退到
- * 固定版本 Firefox；chromium / firefox 不回退到系统浏览器。
+ * 不跨浏览器静默回退：system-chrome 回退到固定 Chromium，system-firefox 在 Linux x64
+ * 回退到固定版本 Firefox；chromium / firefox 不回退到系统浏览器。Firefox 两个模式
+ * 暂时只在 Linux x64 开放，其他平台直接拒绝，不下载也不启动 Firefox。
  */
 
 import { CONFIG } from './paths.js';
@@ -12,7 +13,7 @@ import { Codes, IpsenavError } from './errors.js';
 import { BROWSER_MODES, normalizeBrowserMode } from './browser-mode.js';
 import { findChrome } from './chrome.js';
 import { resolveChrome, resolveInstalledChromium } from './runtime.js';
-import { findFirefox, findGeckodriver, resolvePinnedFirefox } from './runtime-firefox.js';
+import { findFirefox, findGeckodriver, firefoxUnavailableReason, resolvePinnedFirefox } from './runtime-firefox.js';
 
 /**
  * 读出显式模式与来源；都不存在时返回 { mode: null, source: 'default' }。
@@ -102,8 +103,10 @@ export async function resolveBrowser({
     selection = configuredBrowserMode({ envValue, config });
   }
   const { mode, source: modeSource } = selection;
+  const platform = deps.platform ?? process.platform;
+  const arch = deps.arch ?? process.arch;
   const runtimeArgs = { ...(manifestPath ? { manifestPath } : {}), ...(cacheDir ? { cacheDir } : {}) };
-  const firefoxArgs = { ...(manifestPath ? { manifestPath } : {}), ...(cacheDir ? { cacheDir } : {}) };
+  const firefoxArgs = { ...(manifestPath ? { manifestPath } : {}), ...(cacheDir ? { cacheDir } : {}), platform, arch };
 
   if (!mode) {
     const chrome = await legacyChrome(runtimeArgs);
@@ -133,6 +136,12 @@ export async function resolveBrowser({
     const pinned = await pinnedChrome(runtimeArgs);
     if (pinned) return chromiumResult({ ...pinned, source: 'pinned', requestedMode: mode, modeSource, fallback: true });
     throw unavailable('browser_mode=system-chrome 找不到系统 Chrome，也没有可回退的固定版本 Chromium；运行 ipsenav up 下载固定 Chromium', mode, modeSource);
+  }
+
+  const firefoxModes = mode === 'firefox' || mode === 'system-firefox';
+  if (firefoxModes) {
+    const unsupported = firefoxUnavailableReason(platform, arch);
+    if (unsupported) throw unavailable(unsupported, mode, modeSource);
   }
 
   const pinnedFirefox = await pinnedFirefoxFn(firefoxArgs);

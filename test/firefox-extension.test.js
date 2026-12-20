@@ -14,8 +14,9 @@ import { listenSafe } from '../test-support/listen.js';
 
 const firefoxPath = process.env.IPSENAV_FIREFOX;
 const driverPath = process.env.IPSENAV_GECKODRIVER;
-const available = Boolean(firefoxPath && driverPath && existsSync(firefoxPath) && existsSync(driverPath));
-const skip = available ? false : '需要设置 IPSENAV_FIREFOX 与 IPSENAV_GECKODRIVER 指向真实 Firefox 与 geckodriver';
+const supported = process.platform === 'linux' && process.arch === 'x64';
+const available = supported && Boolean(firefoxPath && driverPath && existsSync(firefoxPath) && existsSync(driverPath));
+const skip = available ? false : supported ? '需要设置 IPSENAV_FIREFOX 与 IPSENAV_GECKODRIVER 指向真实 Firefox 与 geckodriver' : 'Firefox 后端当前仅支持 Linux x64';
 
 const HOME = await mkdtemp(path.join(os.tmpdir(), 'ipsenav-firefox-ext-'));
 process.env.IPSENAV_HOME = HOME;

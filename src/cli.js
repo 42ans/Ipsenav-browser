@@ -53,7 +53,7 @@ const { updateConfig } = await import('./config.js');
 const { clearStaleLocks, listProfiles, normalizeProfileName, removeProfile } = await import('./profile.js');
 const { ensureChromium, resolveChrome, resolvePinnedChrome, listInstalled } = await import('./runtime.js');
 const { resolveBrowser } = await import('./engine.js');
-const { ensureFirefox, resolvePinnedFirefox, findFirefox, findGeckodriver } = await import('./runtime-firefox.js');
+const { ensureFirefox, resolvePinnedFirefox, findFirefox, findGeckodriver, firefoxUnavailableReason } = await import('./runtime-firefox.js');
 const { listSecrets, removeSecret, setSecret, vaultInfo } = await import('./vault.js');
 const { importLoginState, parseLoginExport } = await import('./login-state.js');
 const { captureLoginCookies, openLoginBrowser, commitFirefoxLoginProfile, cancelFirefoxLoginProfile } = await import('./login-browser.js');
@@ -74,7 +74,7 @@ const HELP = `ipsenav ${VERSION} — 给 LLM 的浏览器 I/O 层（MVP）
   ipsenav help [paramid]             输出用户手册索引或单个章节
   ipsenav up [--system] [--from <zip>]   安装固定版本 Chromium（默认下载）
   ipsenav up --firefox [--from <archive>] [--from-driver <archive>]
-                                  安装固定版本 Firefox 与 geckodriver（默认下载）
+                                  （仅 Linux x64）下载解包固定版本 Firefox 与 geckodriver
   ipsenav doctor                   打印环境、运行时来源与能力
   ipsenav demo [--headless|--headed] [--out <dir>]
   ipsenav serve [--stdio]          以 stdio JSON-RPC 服务宿主
@@ -136,7 +136,7 @@ const HELP = `ipsenav ${VERSION} — 给 LLM 的浏览器 I/O 层（MVP）
   --chrome <path>   指定 Chrome 可执行文件（优先于固定版本）
   --system     up 不下载，只登记系统 Chrome
   --from <zip> up 从本地归档安装（离线）
-  --firefox    up 安装固定版本 Firefox 与 geckodriver，不改变浏览器模式
+  --firefox    （仅 Linux x64）up 下载解包固定版本 Firefox 与 geckodriver，不改变浏览器模式
   --from-driver <archive>  up --firefox 使用的本地 geckodriver 归档
   --json       输出原始 JSON
 
@@ -149,6 +149,7 @@ const HELP = `ipsenav ${VERSION} — 给 LLM 的浏览器 I/O 层（MVP）
   IPSENAV_PROFILE_HOME  profile 存储根，优先于 config.json 的 profileHome
   IPSENAV_BROWSER_MODE=system-chrome|chromium|system-firefox|firefox
                        选择浏览器引擎，优先于 config.json 的 browser_mode。
+                       Firefox 的两个模式当前仅支持 Linux x64，Windows 暂时禁用。
                        system-chrome 无系统 Chrome 时回退固定 Chromium；
                        system-firefox 无系统 Firefox 时回退固定版本 Firefox；
                        chromium / firefox 只使用各自的固定运行时。
@@ -380,17 +381,26 @@ async function main() {
 }
 
 async function cmdUp({ chromePath, system, from, firefox = false, fromDriver, json }) {
-  await mkdir(STATE_DIR, { recursive: true });
-  await mkdir(PROFILES_DIR, { recursive: true });
-  await mkdir(OUT_DIR, { recursive: true });
-  await mkdir(CACHE_DIR, { recursive: true });
-
   if (firefox) {
     if (system) {
       process.stderr.write('✗ --firefox 与 --system 不能同时使用；系统 Firefox 由 browser_mode=system-firefox 选择\n');
       process.exitCode = 2;
       return;
     }
+    const unsupported = firefoxUnavailableReason();
+    if (unsupported) {
+      process.stderr.write(`✗ ${unsupported}\n`);
+      process.exitCode = 1;
+      return;
+    }
+  }
+
+  await mkdir(STATE_DIR, { recursive: true });
+  await mkdir(PROFILES_DIR, { recursive: true });
+  await mkdir(OUT_DIR, { recursive: true });
+  await mkdir(CACHE_DIR, { recursive: true });
+
+  if (firefox) {
     const info = await ensureFirefox({ fromFirefox: from, fromDriver });
     if (json) {
       process.stdout.write(`${JSON.stringify(info, null, 2)}\n`);

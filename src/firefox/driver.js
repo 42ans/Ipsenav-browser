@@ -2,8 +2,8 @@
  * Firefox + geckodriver 启动与会话传输。
  *
  * 使用 WebDriver BiDi（geckodriver 自带的 WebSocket）与少量 classic HTTP；
- * 不依赖 CDP，也不把 BiDi 翻译成 CDP。进程仍由现有隔离显示宿主持有：
- * Windows 走非输入桌面 Job Object，Linux 走私有 Xvfb 监督进程。
+ * 不依赖 CDP，也不把 BiDi 翻译成 CDP。当前只在 Linux x64 启动 Firefox，
+ * 进程由私有 Xvfb 监督进程持有；其他平台在创建 profile 或启动驱动前直接拒绝。
  */
 
 import net from 'node:net';
@@ -17,6 +17,7 @@ import { launchOnDisplay } from '../display.js';
 import { acquireProfileLock, clearStaleChromeArtifacts, normalizeProfileName, releaseProfileLock } from '../profile.js';
 import { sleep } from '../util.js';
 import { IpsenavError, Codes } from '../errors.js';
+import { firefoxUnavailableReason } from '../runtime-firefox.js';
 
 export function firefoxProfileDir(name) {
   return path.join(PROFILES_DIR, '.firefox', normalizeProfileName(name));
@@ -198,6 +199,8 @@ export async function launchFirefox({
   extraDriverArgs = [],
   allowSystemAccess = false,
 } = {}) {
+  const unsupported = firefoxUnavailableReason();
+  if (unsupported) throw new IpsenavError(Codes.CONTAINER_ERROR, unsupported);
   if (!firefoxPath || !existsSync(firefoxPath)) throw new IpsenavError(Codes.CONTAINER_ERROR, `Firefox 可执行文件不存在: ${firefoxPath}`);
   if (!driverPath || !existsSync(driverPath)) throw new IpsenavError(Codes.CONTAINER_ERROR, `geckodriver 不存在: ${driverPath}`);
 

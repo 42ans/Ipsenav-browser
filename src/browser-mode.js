@@ -7,7 +7,7 @@
 
 export const BROWSER_MODES = ['system-chrome', 'chromium', 'system-firefox', 'firefox'];
 
-export const BROWSER_MODE_HELP = 'system-chrome（系统 Chrome，无则回退固定 Chromium）/ chromium（固定 Chromium）/ system-firefox（系统 Firefox，无则回退固定版本 Firefox）/ firefox（固定版本 Firefox）';
+export const BROWSER_MODE_HELP = 'system-chrome（系统 Chrome，无则回退固定 Chromium）/ chromium（固定 Chromium）/ system-firefox（仅 Linux x64：系统 Firefox，无则回退固定版本 Firefox）/ firefox（仅 Linux x64：固定版本 Firefox）';
 
 export function normalizeBrowserMode(value) {
   if (typeof value !== 'string') return null;

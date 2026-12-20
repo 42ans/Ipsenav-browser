@@ -4,7 +4,7 @@ export const MANUAL_TEXT = `# Ipsenav 浏览器核心用户手册
 
 本手册说明 \`ipsenav-browser-core\` 的安装、配置、命令行、stdio JSON-RPC、页面操作与排错。手册面向直接使用核心的脚本作者和宿主开发者；DSH 插件通过自己的工具调用核心，工具用法见插件手册。仓库 [README](README.md) 保留项目定位、安装入口与能力概览。
 
-0.24.0 包含 Windows、Linux、Chromium 与 Firefox 后端支持。0.23.0 及更早的公开发布版本缺少 Linux、Firefox 与分章帮助能力，升级前后的实际行为以 \`ipsenav doctor\` 和 \`ipsenav --help\` 首行输出的版本为准。
+0.24.0 包含 Windows 与 Linux 的 Chromium 后端，以及当前只在 Linux x64 开放的 Firefox 后端；Windows 与其他平台的 Firefox 暂时禁用。0.23.0 及更早的公开发布版本缺少 Linux、Firefox 与分章帮助能力，升级前后的实际行为以 \`ipsenav doctor\` 和 \`ipsenav --help\` 首行输出的版本为准。
 
 ## scope · 手册范围与使用方式
 
@@ -20,7 +20,7 @@ export const MANUAL_TEXT = `# Ipsenav 浏览器核心用户手册
 |---|---|---|
 | 核心 | \`ipsenav-browser-core\` 包，提供浏览器进程、CDP、WebDriver BiDi、CLI 与 stdio JSON-RPC | 插件不是核心的一部分，核心可以独立运行 |
 | 浏览器后端 | 当前会话实际驱动的浏览器与自动化协议，取值为 Chromium 系或 Firefox | 后端在进程启动时选择，能力与部分字段存在差异 |
-| 运行时 | 固定版本 Chromium，或固定版本 Firefox 与 geckodriver，位于状态目录的缓存中 | \`ipsenav up\` 与 \`ipsenav up --firefox\` 分别安装 |
+| 运行时 | 固定版本 Chromium，或固定版本 Firefox 与 geckodriver，位于状态目录的缓存中 | \`ipsenav up\` 与 \`ipsenav up --firefox\` 分别下载解包 |
 | 主目录 | 核心保存状态的基准目录，来源包括 \`IPSENAV_HOME\`、当前工作目录与退化目录 | 状态位于 \`<主目录>/.ipsenav/\` |
 | Profile | 浏览器用户数据目录。一次性 profile 在会话关闭时删除，命名 profile 跨会话保留 | 登录态、扩展数据与站点存储跟随 profile |
 | 会话 | 一个浏览器进程及其页面的控制单元，由 CLI 命令或 RPC 的 \`sessionId\` 标识 | CLI 每次调用创建新会话，RPC 可保持多个会话 |
@@ -38,7 +38,7 @@ export const MANUAL_TEXT = `# Ipsenav 浏览器核心用户手册
 
 ## install · 安装与运行时
 
-核心要求 Node.js 22 或更高版本，支持 Windows 10/11 与使用 glibc 的 Linux x64。Chromium 与 Firefox 运行时按平台固定在包内 \`runtime.json\` 中，安装核心包不会自动下载浏览器。
+核心要求 Node.js 22 或更高版本，支持 Windows 10/11 与使用 glibc 的 Linux x64。Chromium 与 Firefox 固定运行时按平台固定在包内 \`runtime.json\` 中，其中 Firefox 条目当前只包含 Linux x64；安装核心包不会自动下载浏览器。Firefox 后端与 \`up --firefox\` 目前只在 Linux x64 可用。
 
 | 场景 | 命令 |
 |---|---|
@@ -47,10 +47,10 @@ export const MANUAL_TEXT = `# Ipsenav 浏览器核心用户手册
 | 安装下载到本机的发布包 | \`npm install -g .\\ipsenav-browser-core-0.24.0.tgz\` |
 | 从源码安装运行时 | \`node src/cli.js up\` |
 | 安装固定版本 Chromium | \`ipsenav up\` |
-| 安装固定版本 Firefox 与 geckodriver | \`ipsenav up --firefox\` |
+| 下载并解包固定版本 Firefox 与 geckodriver（仅 Linux x64） | \`ipsenav up --firefox\` |
 | 登记系统 Chrome | \`ipsenav up --system\` |
 | 从本地 Chromium 归档安装 | \`ipsenav up --from <chrome-平台.zip>\` |
-| 从本地 Firefox 归档安装 | \`ipsenav up --firefox --from <firefox-归档> --from-driver <geckodriver-归档>\` |
+| 从本地 Firefox 归档解包（仅 Linux x64） | \`ipsenav up --firefox --from <firefox-归档> --from-driver <geckodriver-归档>\` |
 
 升级核心包使用安装时相同的包管理器更新到新版本。\`IPSENAV_HOME\` 在 0.24.0 表示主目录，状态位于其 \`.ipsenav/\`；0.23.0 及更早版本中该变量直接表示状态目录。需要保留旧命名 Profile 时，在升级前把旧 \`<Profile 根>/<名字>/\` 复制到新的 \`<Profile 根>/<名字>/\`，或在 \`profileHome\`、\`IPSENAV_PROFILE_HOME\` 中指向旧目录。旧 \`IPSENAV_HOME\` 指向状态目录时，改为希望使用的主目录并把旧状态目录内容移到新主目录的 \`.ipsenav/\`；旧目录本身名为 \`.ipsenav\` 时，也可以直接把变量改为它的父目录。升级不自动搬运 Profile。
 
@@ -58,7 +58,9 @@ export const MANUAL_TEXT = `# Ipsenav 浏览器核心用户手册
 
 \`--system\` 与命令行选项 \`--chrome <路径>\` 会把系统可执行文件登记到 \`config.json\` 的运行时字段，不下载 Chromium。\`ipsenav up --chrome <路径>\` 的行为等价于登记该 Chrome。\`--chrome\` 在浏览器命令上只覆盖本次 Chromium 启动，不修改持久配置。
 
-\`ipsenav up --firefox\` 安装固定版本 Firefox 162.0.1 与 geckodriver 0.37.1，校验各自的固定摘要，并安装到 \`<状态目录>/cache/firefox/<版本>/<平台>/\` 与 \`<状态目录>/cache/geckodriver/<版本>/<平台>/\`。Windows 使用 Mozilla 官方安装包静默安装到缓存目录，不改变系统 Firefox 或默认浏览器；Linux 解包官方归档。\`--from <归档>\` 与 \`--from-driver <归档>\` 接受已经下载的 Firefox 归档与驱动归档，也接受已解包的目录。\`IPSENAV_FIREFOX\` 与 \`IPSENAV_GECKODRIVER\` 指向本地可执行文件时优先于缓存。该命令只安装运行时，不改变浏览器后端。
+\`ipsenav up --firefox\` 只在 Linux x64 可用，下载固定版本 Firefox 162.0.1 与 geckodriver 0.37.1，校验各自的固定摘要，并解包到 \`<状态目录>/cache/firefox/<版本>/<平台>/\` 与 \`<状态目录>/cache/geckodriver/<版本>/<平台>/\`。Linux 解包 Mozilla 官方的 Firefox \`tar.xz\` 归档与 geckodriver \`tar.gz\` 归档。\`--from <归档>\` 与 \`--from-driver <归档>\` 接受已经下载的 Firefox 归档、驱动归档，也接受已解包的目录。\`IPSENAV_FIREFOX\` 与 \`IPSENAV_GECKODRIVER\` 只在 Linux x64 生效，指向本地可执行文件时优先于缓存。该命令只下载解包运行时，不改变浏览器后端。
+
+Windows、macOS 与 Linux arm64 上，\`ipsenav up --firefox\` 在创建运行时缓存前以非零状态退出，不下载、不解包；这些平台的 \`browser_mode:"firefox"\` 与 \`browser_mode:"system-firefox"\` 直接报 \`CONTAINER_ERROR\`，不查找系统 Firefox，也不回退 Chromium。
 
 Linux 的 Chromium 需要系统运行库、字体与 Xvfb。\`ipsenav doctor\` 实际启动一次所选浏览器，报告主目录、状态目录、配置文件、profile 根、后端与运行时来源、显示模式、输入能力、OCR、LLM 与凭据库状态。缺少运行库、显示环境或固定运行时的问题在 \`doctor\` 中直接列出。\`ipsenav demo\` 用本地页面验证轨迹点击与填表提交。
 
@@ -139,6 +141,8 @@ Linux 隔离模式默认使用私有 Xvfb。\`/tmp/.X11-unix\` 不可写时，�
 | \`system-firefox\` | 系统 Firefox 与可用的 geckodriver | 系统 Firefox 缺失时回退固定版本 Firefox；存在系统 Firefox 但缺少 geckodriver 时提示安装 Firefox 运行时 |
 | \`firefox\` | 固定版本 Firefox 与 geckodriver | 报错，不回退系统 Firefox |
 
+\`system-firefox\` 与 \`firefox\` 当前只在 Linux x64 可用。Windows、macOS 与 Linux arm64 无论是否装有系统 Firefox、是否设置 \`IPSENAV_FIREFOX\` 或 \`IPSENAV_GECKODRIVER\`，选择这两个模式都会报 \`CONTAINER_ERROR\` 并说明平台限制；不会下载、解包或启动 Firefox，也不会回退 Chromium。这些平台使用 \`system-chrome\`、\`chromium\` 或默认自动选择。
+
 两者都未设置时沿用自动顺序：已登记且存在的系统 Chrome，然后当前状态目录或核心包缓存中的固定 Chromium，然后是配置记载的旧 Chrome 路径，最后由系统 Chrome 兜底。显式设置 \`browser_mode\` 或 \`IPSENAV_BROWSER_MODE\` 后，旧的配置字段 \`mode\` 与 \`chromePath\` 不再决定后端。非法取值报 \`CONFIG_INVALID\`，不会静默回退。
 
 \`ipsenav doctor\` 报告实际后端、引擎版本、运行时路径与回退说明。命令行的 \`--chrome <路径>\` 只为本次 Chromium 启动指定可执行文件。Firefox 后端的字段差异与能力边界集中在 \`firefox\` 章节。
@@ -157,9 +161,9 @@ Linux 隔离模式默认使用私有 Xvfb。\`/tmp/.X11-unix\` 不可写时，�
 | \`IPSENAV_CHROME\` | 为 Chromium 查找提供额外可执行文件路径 |
 | \`IPSENAV_POWERSHELL\` | Windows 隔离桌面宿主使用的 PowerShell 可执行文件，默认 \`powershell\` |
 | \`IPSENAV_NO_AUTOMATION_FLAG\` | 非空且不为 \`0\` 时不在 Chromium 启动参数中加入自动化控制开关 |
-| \`IPSENAV_FIREFOX\` | 指向本地 Firefox 可执行文件，优先于固定运行时缓存 |
-| \`IPSENAV_GECKODRIVER\` | 指向本地 geckodriver 可执行文件，优先于固定运行时缓存 |
-| \`IPSENAV_FIREFOX_TOUCH\` | 设为 \`1\` 时新建 Firefox 会话启用触摸 |
+| \`IPSENAV_FIREFOX\` | 仅 Linux x64：指向本地 Firefox 可执行文件，优先于固定运行时缓存 |
+| \`IPSENAV_GECKODRIVER\` | 仅 Linux x64：指向本地 geckodriver 可执行文件，优先于固定运行时缓存 |
+| \`IPSENAV_FIREFOX_TOUCH\` | 仅 Linux x64：设为 \`1\` 时新建 Firefox 会话启用触摸 |
 | \`IPSENAV_XVFB_TCP\` | 设为 \`1\` 时允许 Linux 隔离模式使用带随机 cookie 的 TCP Xvfb 回退 |
 | \`IPSENAV_OCR_ENGINE\` | OCR 引擎，取值为 \`auto\`、\`windows\`、\`command\`、\`none\` |
 | \`IPSENAV_OCR_CMD\` | 外部 OCR 可执行文件 |
@@ -812,7 +816,7 @@ CLI 与 RPC 使用同一组核心错误码。JSON-RPC 把业务错误放入 \`er
 
 ## firefox · Firefox 后端边界
 
-Firefox 后端由 \`browser_mode\` 或 \`IPSENAV_BROWSER_MODE\` 选择，直接使用 WebDriver BiDi，不经过 CDP。固定版本包含 Firefox 162.0.1 与 geckodriver 0.37.1。导航、历史、标签、iframe、可信鼠标键盘与触摸输入、观察与 \`ref\`、填表、抽取、上传下载、对话框、诊断、截图、原生 WebM 录屏、本地 WebExtension 与内置登录窗口都可用。以下差异决定调用方式。
+Firefox 后端当前只在 Linux x64 开放，由 \`browser_mode\` 或 \`IPSENAV_BROWSER_MODE\` 选择，直接使用 WebDriver BiDi，不经过 CDP。Windows 与其他平台暂时禁用该后端。固定版本包含 Firefox 162.0.1 与 geckodriver 0.37.1。在 Linux x64 上，导航、历史、标签、iframe、可信鼠标键盘与触摸输入、观察与 \`ref\`、填表、抽取、上传下载、对话框、诊断、截图、原生 WebM 录屏、本地 WebExtension 与内置登录窗口都可用。以下差异决定调用方式。
 
 | 项目 | Firefox 行为 | 替代路径 |
 |---|---|---|
@@ -823,11 +827,11 @@ Firefox 后端由 \`browser_mode\` 或 \`IPSENAV_BROWSER_MODE\` 选择，直接�
 | 扩展 | 只安装本地 Firefox WebExtension；Chrome Web Store ID、\`.crx\` 与任意 URL 报 \`UNSUPPORTED\` | 移植为 Firefox 原生扩展，或切换 Chromium；扩展在会话打开后安装 |
 | 登录窗口与分区 cookie | 内置登录窗口克隆目标 profile，提交保留持久 cookie、分区属性、localStorage 与 IndexedDB；\`replace\` 不适用；仅剩 Secure session cookie 时提交报 \`UNSUPPORTED\` 并保持窗口打开 | 分区 cookie 不能经 \`login --file\` 的 BiDi 写回路径保留，相关条目跳过并计入 \`skippedPartitioned\`；需要完整保留时使用可见登录窗口或 Chromium |
 | 自动化标志 | \`navigator.webdriver\` 为 \`true\`，核心没有改为 \`false\` 的开关，不注入伪装脚本 | 不使用欺骗性声明；需要不同特征属于独立项目 |
-| 图形与 iframe | Windows 隐藏桌面没有 WebGL；Linux 私有 Xvfb 使用 Mesa llvmpipe 软件渲染；封闭 shadow root 不能枚举；跨源 iframe 使用 \`frame.select\` 后在子 frame 上下文操作，不保证顶层坐标落入跨源 iframe | 需要完整 WebGL 时在可见桌面运行；跨源 iframe 使用 \`frame.select\`；无法枚举的控件使用截图坐标 |
+| 图形与 iframe | Linux 私有 Xvfb 使用 Mesa llvmpipe 软件渲染；封闭 shadow root 不能枚举；跨源 iframe 使用 \`frame.select\` 后在子 frame 上下文操作，不保证顶层坐标落入跨源 iframe | 需要原生 GPU 时在 Linux 可见桌面运行或使用 Chromium；跨源 iframe 使用 \`frame.select\`；无法枚举的控件使用截图坐标 |
 | 截图缩放 | \`scale\` 只接受 1 | 通过视口 DPR 控制像素密度 |
 | 录屏统计 | 原生 BiDi 生成 WebM，\`quality\` 与 \`bitrate\` 不参与编码；结果的 \`frames\`、\`keyframes\` 与 \`dropped\` 为恒 0，不含 \`format\` 字段 | 需要帧数、关键帧或编码质量控制时使用 Chromium |
 
-Firefox 的固定运行时只支持 Windows x64 与 Linux x64。\`ipsenav up --firefox\` 只安装运行时，实际启用还需要配置 \`browser_mode:"firefox"\` 或环境变量 \`IPSENAV_BROWSER_MODE=firefox\`。系统模式 \`system-firefox\` 可使用系统 Firefox 与固定 geckodriver，完整选择规则见 \`backends\` 章节。
+Firefox 的固定运行时目前只包含 Linux x64。\`ipsenav up --firefox\` 只下载解包运行时，实际启用还需要配置 \`browser_mode:"firefox"\` 或环境变量 \`IPSENAV_BROWSER_MODE=firefox\`。Linux x64 的系统模式 \`system-firefox\` 可使用系统 Firefox 与固定 geckodriver，完整选择规则见 \`backends\` 章节。Windows、macOS 与 Linux arm64 暂时不能使用 Firefox 后端，也不能通过系统 Firefox 或环境变量覆盖绕过。
 
 ## security · 安全与清理
 
@@ -921,7 +925,9 @@ ipsenav profile list --json
 
 登录窗口完成后，后续命令使用同一个 \`--profile shop\` 复用 cookie。清理临时残留不会删除该 profile；需要移除登录态时显式执行 \`ipsenav profile rm shop\`。
 
-### 受限环境的 Firefox
+### 在 Linux 使用 Firefox
+
+以下命令只在 Linux x64 可用；Windows 与其他平台继续使用 Chromium 后端。
 
 \`\`\`bash
 ipsenav up --firefox
@@ -929,7 +935,7 @@ IPSENAV_BROWSER_MODE=firefox ipsenav doctor
 IPSENAV_BROWSER_MODE=firefox ipsenav act --url https://example.com --file steps.json --json
 \`\`\`
 
-PowerShell 中用 \`$env:IPSENAV_BROWSER_MODE = "firefox"\` 设置同一变量。Firefox 后端的输入、扩展、触摸与录屏差异按 \`firefox\` 章节选择替代路径。
+Firefox 后端的输入、扩展、触摸与录屏差异按 \`firefox\` 章节选择替代路径。
 
 ## pitfalls · 易错点
 
