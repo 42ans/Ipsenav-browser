@@ -38,5 +38,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: icacls .ipsenav\cache\chromium /grant '*S-1-15-2-1:(OI)(CI)(RX)' /T /Q
+      - name: Allow Chromium sandbox on Ubuntu 24.04 runners
+        if: runner.os == 'Linux'
+        # 托管运行器的 AppArmor 默认禁止非特权 user namespace；恢复内核默认值，
+        # 让 Chromium 使用自己的沙箱。不要用 --no-sandbox 绕过。
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Test
         run: node --test --test-concurrency=2

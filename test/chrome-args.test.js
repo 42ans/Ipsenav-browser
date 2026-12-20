@@ -18,6 +18,7 @@ import {
   LAUNCH_MODES,
   buildArgs,
   disableFeaturesArg,
+  parseDevToolsListeningUrl,
   resolveLaunchMode,
 } from '../src/chrome.js';
 
@@ -92,4 +93,28 @@ test('IPSENAV_LAUNCH_MODE 覆盖默认，并在非法值时明确报错', () => 
     if (before === undefined) delete process.env.IPSENAV_LAUNCH_MODE;
     else process.env.IPSENAV_LAUNCH_MODE = before;
   }
+});
+
+test('从 Chromium stderr 认领本次实例的 DevTools 地址（不依赖 port 文件）', () => {
+  const text = [
+    '[1220/083653.123:INFO:chrome] noise',
+    'DevTools listening on ws://127.0.0.1:63831/devtools/browser/d99b6a7e-bef2-48d6-9c17-d583e588c248',
+    'DevTools listening on ws://127.0.0.1:63832/devtools/browser/next',
+  ].join('\r\n');
+  assert.deepEqual(parseDevToolsListeningUrl(text), {
+    port: 63832,
+    browserWsUrl: 'ws://127.0.0.1:63832/devtools/browser/next',
+  });
+  assert.deepEqual(parseDevToolsListeningUrl('DevTools listening on ws://[::1]:40123/devtools/browser/x\n'), {
+    port: 40123,
+    browserWsUrl: 'ws://[::1]:40123/devtools/browser/x',
+  });
+});
+
+test('stderr 地址解析忽略噪声、非回环地址与非 DevTools 路径', () => {
+  assert.equal(parseDevToolsListeningUrl(''), null);
+  assert.equal(parseDevToolsListeningUrl('DevTools listening on ws://127.0.0.1:63831'), null);
+  assert.equal(parseDevToolsListeningUrl('DevTools listening on wss://127.0.0.1:63831/devtools/browser/x'), null);
+  assert.equal(parseDevToolsListeningUrl('DevTools listening on ws://192.0.2.10:63831/devtools/browser/x'), null);
+  assert.equal(parseDevToolsListeningUrl('DevTools listening on ws://127.0.0.1:63831/other/x'), null);
 });

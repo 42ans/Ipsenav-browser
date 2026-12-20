@@ -197,6 +197,37 @@ export function buildArgs({
 }
 
 /**
+ * 从 Chromium 的 stderr 里取浏览器级 DevTools WebSocket 地址。
+ *
+ * Chromium 157 在部分环境（实测 Linux 与 GitHub 托管的 Windows 运行器）会打印
+ * `DevTools listening on ws://...`，却不落 `DevToolsActivePort`。那一行由浏览器
+ * 自己在监听就绪时写出，直接使用它仍然只连接本次启动的浏览器，并省去猜端口。
+ * 只接受回环地址上的 ws:// 与 `/devtools/` 路径；噪声或异常行一律忽略。
+ *
+ * @param {string} text
+ * @returns {{port: number, browserWsUrl: string}|null}
+ */
+export function parseDevToolsListeningUrl(text) {
+  if (typeof text !== 'string' || !text) return null;
+  let found = null;
+  for (const match of text.matchAll(/DevTools listening on (ws:\/\/[^\s]+)/g)) {
+    try {
+      const url = new URL(match[1]);
+      const host = url.hostname.replace(/^\[|\]$/g, '');
+      const port = Number(url.port);
+      if (url.protocol !== 'ws:') continue;
+      if (!['127.0.0.1', 'localhost', '::1'].includes(host)) continue;
+      if (!Number.isInteger(port) || port < 1 || port > 65535) continue;
+      if (!url.pathname.startsWith('/devtools/')) continue;
+      found = { port, browserWsUrl: match[1] };
+    } catch {
+      // 截断或非 URL 的噪声行
+    }
+  }
+  return found;
+}
+
+/**
  * 挑一个给 CDP 用的端口。
  *
  * 为什么不再用 `--remote-debugging-port=0`：让 Chrome 自己挑端口，偶尔会落在 Chromium 的
@@ -346,9 +377,17 @@ export async function launchChrome({
   let browserWsUrl = null;
 
   while (Date.now() < deadline) {
-    // Linux 的 Chromium 157 在本机实测不落 DevToolsActivePort，但调试端点已经可用。
+    // Chromium 157 在部分环境不落 DevToolsActivePort，但 stderr 已经给出本次实例的
+    // WebSocket 地址；先认它，完全不依赖文件出现的时间。
+    const announced = parseDevToolsListeningUrl(`${stderr}\n${host?.stderr?.() ?? ''}`);
+    if (announced) {
+      port = announced.port;
+      browserWsUrl = announced.browserWsUrl;
+      break;
+    }
+    // 留在 stderr 里的地址被日志上限截掉时，调试端点本身仍可能已就绪。
     // 端口本来就是本进程挑的，直接向它要 WebSocket 地址，不依赖那个文件。
-    if (process.platform === 'linux' && debugPort > 0) {
+    if (debugPort > 0) {
       const endpoint = await readBrowserEndpoint(debugPort);
       if (endpoint) {
         port = debugPort;
