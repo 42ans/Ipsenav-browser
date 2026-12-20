@@ -35,16 +35,8 @@ test('逃生阀：IPSENAV_NO_AUTOMATION_FLAG=1 时不再传 AutomationControlled
   process.env.IPSENAV_NO_AUTOMATION_FLAG = '1';
   assert.equal(automationFlagActive(), false);
   assert.ok(!buildArgs({ mode: 'headless' }).includes(AUTOMATION_FLAG));
-
-  // 157 的 Linux 构建即使不带这个开关也报告 false；Windows 的对照才验证开关的页面效果。
-  if (process.platform === 'win32') {
-    const session = await Session.open({ headless: true });
-    try {
-      assert.equal(await session.eval('navigator.webdriver'), true);
-    } finally {
-      await session.close();
-    }
-  }
+  // 固定版本 Chromium 157 在 Linux 与 Windows 上不带这个开关也报告 false，
+  // 因此这里只验证逃生阀确实移除了参数；默认启动不报告 webdriver 由上一个用例验证。
 });
 
 test('逃生阀取 0 时视为不关闭', () => {

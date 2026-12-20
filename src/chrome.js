@@ -22,7 +22,7 @@ import { acquireProfileLock, clearStaleChromeArtifacts, normalizeProfileName, re
 import { CDP } from './cdp.js';
 import { sleep } from './util.js';
 import { displayHostSupport, launchOnDisplay } from './display.js';
-import { killProfileProcesses } from './linux/process.js';
+import { findProfilePids, killProfileProcesses } from './linux/process.js';
 import { env, envLabel } from './identity.js';
 
 /**
@@ -442,6 +442,11 @@ export async function launchChrome({
     // 可能已经脱离我们的 Job；按 profile 命令行兜底收一次，确保 rm 不会撞上仍在关机的进程。
     if (host) await killChromeProcesses(profileDir);
 
+    // 端口先消失、进程后退出：Chrome 还要把 cookie、localStorage 等写回磁盘。
+    // 不能在这里立刻杀进程或释放 profile 锁，否则紧接着重开同一 profile 会读到旧数据。
+    const exited = await waitChromeProcessesExit(profileDir, 5000);
+    if (!exited) await killChromeProcesses(profileDir);
+
     try {
       proc?.kill();
     } catch {
@@ -582,6 +587,60 @@ export async function killChromeProcesses(profileDir) {
       resolve();
     }
   });
+}
+
+/** 找到命令行指向本 profile 的 Chrome 进程；只用于等待正常退出或超时后的定向收尾。 */
+async function chromeProcessIds(profileDir) {
+  if (process.platform === 'linux') return findProfilePids(profileDir).catch(() => []);
+  if (process.platform !== 'win32') return [];
+  const escaped = profileDir.replace(/'/g, "''");
+  const script = `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*${escaped}*' } | ForEach-Object { $_.ProcessId }`;
+  return new Promise((resolve) => {
+    let output = '';
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve(output.split(/\s+/).map(Number).filter((pid) => Number.isInteger(pid) && pid > 0));
+    };
+    try {
+      const child = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {
+        stdio: ['ignore', 'pipe', 'ignore'],
+        windowsHide: true,
+      });
+      child.stdout?.on('data', (chunk) => {
+        output += chunk.toString();
+      });
+      child.once('error', finish);
+      child.once('exit', finish);
+    } catch {
+      finish();
+    }
+  });
+}
+
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+/**
+ * 等本次 profile 的 Chrome 进程全部退出。Browser.close 关掉调试端口时，浏览器进程
+ * 可能仍在把持久 cookie 写回磁盘；提前返回会让下一次启动读不到刚导入的登录态。
+ */
+async function waitChromeProcessesExit(profileDir, timeoutMs) {
+  const pids = await chromeProcessIds(profileDir);
+  if (pids.length === 0) return true;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (pids.every((pid) => !pidAlive(pid))) return true;
+    await sleep(50);
+  }
+  return false;
 }
 
 /** 把常见启动失败翻译成能照做的提示；没有把握的文本保持原样。 */
