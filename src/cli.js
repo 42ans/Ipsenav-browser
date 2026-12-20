@@ -17,27 +17,48 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { Session } from './session.js';
-import { serve } from './server.js';
-import { findChrome, automationFlagActive, resolveLaunchMode } from './chrome.js';
-import { DESKTOP_SCRIPT } from './desktop.js';
-import { displayHostSupport } from './display.js';
-import { checkSharedLibraries, linuxIdentityReport } from './linux/environment.js';
-import { secretServiceSupport } from './linux/secret-service.js';
-import { prepareExtension, listPrepared, removePrepared } from './extensions.js';
-import { probeOcr } from './ocr.js';
-import { llmStatus } from './llm.js';
-import { ROOT, STATE_DIR, STATE_DIR_SOURCE, PROFILES_DIR, TEMP_PROFILES_DIR, OUT_DIR, CACHE_DIR, FIXTURES_DIR } from './paths.js';
-import { clearStaleLocks, listProfiles, normalizeProfileName, removeProfile } from './profile.js';
-import { ensureChromium, resolveChrome, resolvePinnedChrome, listInstalled } from './runtime.js';
-import { listSecrets, removeSecret, setSecret, vaultInfo } from './vault.js';
-import { importLoginState, parseLoginExport } from './login-state.js';
-import { captureLoginCookies, openLoginBrowser } from './login-browser.js';
-import { writeJson } from './util.js';
-import { ENV_PREFIX, NAME, env } from './identity.js';
-
 /** 版本只有一个来源：package.json。 */
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+const rawArgs = process.argv.slice(2);
+
+if (rawArgs[0] === 'help') {
+  const { runHelp } = await import('./help.js');
+  process.exitCode = runHelp(rawArgs.slice(1));
+} else {
+const { Session } = await import('./session.js');
+const { serve } = await import('./server.js');
+const { findChrome, automationFlagActive, resolveLaunchMode } = await import('./chrome.js');
+const { DESKTOP_SCRIPT } = await import('./desktop.js');
+const { displayHostSupport } = await import('./display.js');
+const { checkSharedLibraries, linuxIdentityReport } = await import('./linux/environment.js');
+const { secretServiceSupport } = await import('./linux/secret-service.js');
+const { prepareExtension, listPrepared, removePrepared } = await import('./extensions.js');
+const { probeOcr } = await import('./ocr.js');
+const { llmStatus } = await import('./llm.js');
+const {
+  ROOT,
+  HOME_DIR,
+  STATE_DIR,
+  STATE_DIR_SOURCE,
+  CONFIG_FILE,
+  PROFILE_HOME,
+  PROFILE_HOME_SOURCE,
+  PROFILES_DIR,
+  TEMP_PROFILES_DIR,
+  OUT_DIR,
+  CACHE_DIR,
+  FIXTURES_DIR,
+} = await import('./paths.js');
+const { updateConfig } = await import('./config.js');
+const { clearStaleLocks, listProfiles, normalizeProfileName, removeProfile } = await import('./profile.js');
+const { ensureChromium, resolveChrome, resolvePinnedChrome, listInstalled } = await import('./runtime.js');
+const { resolveBrowser } = await import('./engine.js');
+const { ensureFirefox, resolvePinnedFirefox, findFirefox, findGeckodriver } = await import('./runtime-firefox.js');
+const { listSecrets, removeSecret, setSecret, vaultInfo } = await import('./vault.js');
+const { importLoginState, parseLoginExport } = await import('./login-state.js');
+const { captureLoginCookies, openLoginBrowser, commitFirefoxLoginProfile, cancelFirefoxLoginProfile } = await import('./login-browser.js');
+const { writeJson } = await import('./util.js');
+const { ENV_PREFIX, NAME, env } = await import('./identity.js');
 
 // 管道被提前关闭（例如 `| head`、编辑器预览）时不要崩：崩了会跳过 finally 里的会话关闭，
 // 留下孤儿浏览器与 profile 目录。EPIPE 直接忽略，写入变成空操作，main 正常走完收尾。
@@ -50,7 +71,10 @@ for (const stream of [process.stdout, process.stderr]) {
 const HELP = `ipsenav ${VERSION} — 给 LLM 的浏览器 I/O 层（MVP）
 
 用法:
+  ipsenav help [paramid]             输出用户手册索引或单个章节
   ipsenav up [--system] [--from <zip>]   安装固定版本 Chromium（默认下载）
+  ipsenav up --firefox [--from <archive>] [--from-driver <archive>]
+                                  安装固定版本 Firefox 与 geckodriver（默认下载）
   ipsenav doctor                   打印环境、运行时来源与能力
   ipsenav demo [--headless|--headed] [--out <dir>]
   ipsenav serve [--stdio]          以 stdio JSON-RPC 服务宿主
@@ -112,13 +136,23 @@ const HELP = `ipsenav ${VERSION} — 给 LLM 的浏览器 I/O 层（MVP）
   --chrome <path>   指定 Chrome 可执行文件（优先于固定版本）
   --system     up 不下载，只登记系统 Chrome
   --from <zip> up 从本地归档安装（离线）
+  --firefox    up 安装固定版本 Firefox 与 geckodriver，不改变浏览器模式
+  --from-driver <archive>  up --firefox 使用的本地 geckodriver 归档
   --json       输出原始 JSON
 
 环境变量（前缀 ${ENV_PREFIX}_）:
   ${ENV_PREFIX}_LAUNCH_MODE=isolated|headless|visible   启动模式（默认 isolated）
   ${ENV_PREFIX}_XVFB_TCP=1   Linux 的 /tmp/.X11-unix 不可写时，显式允许带 cookie 的 TCP 回退
   IPSENAV_PROFILE     默认 profile 名（等价于 --profile；不设则一次性）
-  IPSENAV_HOME        状态目录（默认包根下的 .ipsenav，不可写时退到用户主目录）
+  IPSENAV_HOME        当前主目录；为空时命令行继承当前工作目录。状态放在 <主目录>/.ipsenav；
+                      不可读写时退化到包根 .ipsenav，仍不可读写时退化到系统临时目录 .ipsenav
+  IPSENAV_PROFILE_HOME  profile 存储根，优先于 config.json 的 profileHome
+  IPSENAV_BROWSER_MODE=system-chrome|chromium|system-firefox|firefox
+                       选择浏览器引擎，优先于 config.json 的 browser_mode。
+                       system-chrome 无系统 Chrome 时回退固定 Chromium；
+                       system-firefox 无系统 Firefox 时回退固定版本 Firefox；
+                       chromium / firefox 只使用各自的固定运行时。
+  IPSENAV_FIREFOX / IPSENAV_GECKODRIVER  指定固定运行时路径（离线与测试）
   IPSENAV_OCR_ENGINE  auto|windows|command|none
   IPSENAV_OCR_CMD     外部 OCR 可执行文件（--input <png> --lang <tag>，stdout 输出 JSON）
   IPSENAV_OCR_LANG    OCR 语言标签（默认系统用户语言，本机为 zh-Hans-CN）
@@ -145,6 +179,8 @@ async function main() {
       chrome: { type: 'string' },
       system: { type: 'boolean', default: false },
       from: { type: 'string' },
+      firefox: { type: 'boolean', default: false },
+      'from-driver': { type: 'string' },
       occlusion: { type: 'boolean', default: false },
       level: { type: 'string' },
       focus: { type: 'string' },
@@ -165,8 +201,8 @@ async function main() {
       topics: { type: 'string' },
       since: { type: 'string' },
       extension: { type: 'string', multiple: true },
-      extensionRuntime: { type: 'boolean', default: false },
-      allowUntrusted: { type: 'boolean', default: false },
+      'extension-runtime': { type: 'boolean', default: false },
+      'allow-untrusted': { type: 'boolean', default: false },
       world: { type: 'string' },
       expr: { type: 'string' },
       spec: { type: 'string' },
@@ -198,8 +234,8 @@ async function main() {
   }
   const mode = requested[0];
   const extensions = values.extension ?? [];
-  const extensionRuntime = values.extensionRuntime;
-  const allowUntrusted = values.allowUntrusted;
+  const extensionRuntime = values['extension-runtime'];
+  const allowUntrusted = values['allow-untrusted'];
 
   // profile 是"身份"，不是启动模式：不给就用 profiles/temp 下的一次性目录。
   // 显式给出时在入口处校验并归一化，避免跑到一半才发现名字不合法。
@@ -208,7 +244,14 @@ async function main() {
 
   switch (command) {
     case 'up':
-      return cmdUp({ chromePath, system: values.system, from: values.from, json: values.json });
+      return cmdUp({
+        chromePath,
+        system: values.system,
+        from: values.from,
+        firefox: values.firefox,
+        fromDriver: values['from-driver'],
+        json: values.json,
+      });
     case 'doctor':
       return cmdDoctor(chromePath);
     case 'demo':
@@ -336,11 +379,36 @@ async function main() {
   }
 }
 
-async function cmdUp({ chromePath, system, from, json }) {
+async function cmdUp({ chromePath, system, from, firefox = false, fromDriver, json }) {
   await mkdir(STATE_DIR, { recursive: true });
   await mkdir(PROFILES_DIR, { recursive: true });
   await mkdir(OUT_DIR, { recursive: true });
   await mkdir(CACHE_DIR, { recursive: true });
+
+  if (firefox) {
+    if (system) {
+      process.stderr.write('✗ --firefox 与 --system 不能同时使用；系统 Firefox 由 browser_mode=system-firefox 选择\n');
+      process.exitCode = 2;
+      return;
+    }
+    const info = await ensureFirefox({ fromFirefox: from, fromDriver });
+    if (json) {
+      process.stdout.write(`${JSON.stringify(info, null, 2)}\n`);
+      return;
+    }
+    process.stdout.write(`✓ 运行时: 固定版本 Firefox ${info.version} + geckodriver ${info.driverVersion}（${info.platform}）\n`);
+    process.stdout.write(`  Firefox: ${info.firefoxPath}\n`);
+    process.stdout.write(`  驱动:    ${info.driverPath}\n`);
+    process.stdout.write(`  缓存:    ${CACHE_DIR}\n`);
+    process.stdout.write('  浏览器模式仍由 config.json 的 browser_mode 或 IPSENAV_BROWSER_MODE 选择\n');
+    return;
+  }
+
+  if (fromDriver) {
+    process.stderr.write('✗ --from-driver 只能与 --firefox 一起使用\n');
+    process.exitCode = 2;
+    return;
+  }
 
   if (system || chromePath) {
     const binary = chromePath ?? findChrome();
@@ -349,7 +417,7 @@ async function cmdUp({ chromePath, system, from, json }) {
       process.exitCode = 1;
       return;
     }
-    await writeJson(path.join(STATE_DIR, 'config.json'), {
+    await updateConfig({ stateDir: STATE_DIR, homeDir: HOME_DIR }, {
       mode: 'system',
       chromePath: binary,
       protocolVersion: 1,
@@ -377,7 +445,7 @@ async function cmdUp({ chromePath, system, from, json }) {
   });
   if (!json) process.stderr.write('\n');
 
-  await writeJson(path.join(STATE_DIR, 'config.json'), {
+  await updateConfig({ stateDir: STATE_DIR, homeDir: HOME_DIR }, {
     mode: 'pinned',
     version: info.version,
     chromePath: info.path,
@@ -398,34 +466,58 @@ async function cmdUp({ chromePath, system, from, json }) {
 }
 
 async function cmdDoctor(chromePath) {
-  const resolved = await resolveChrome();
-  const binary = chromePath ?? resolved?.path ?? findChrome();
+  let selected = null;
+  let selectionError = null;
+  try {
+    selected = await resolveBrowser();
+  } catch (error) {
+    selectionError = error.message;
+  }
+  if (chromePath) {
+    selected = { engine: 'chromium', path: chromePath, source: 'system', version: null, requestedMode: null, modeSource: 'option', effectiveMode: 'system-chrome', fallback: false };
+    selectionError = null;
+  }
+  const firefoxSelected = selected?.engine === 'firefox';
+  const binary = selected?.path ?? findChrome();
+  const pinnedFirefox = await resolvePinnedFirefox().catch(() => null);
   const lines = [];
   lines.push(`${NAME}      ${VERSION}`);
   lines.push(`node         ${process.version}`);
   lines.push(`platform     ${process.platform} ${process.arch}`);
-  lines.push(`workspace    ${ROOT}`);
+  lines.push(`package      ${ROOT}`);
+  lines.push(`home         ${HOME_DIR}（来源 ${STATE_DIR_SOURCE}）`);
   let stateWritable = true;
   try {
     accessSync(STATE_DIR, constants.W_OK);
   } catch {
     stateWritable = false;
   }
+  lines.push(`state        ${STATE_DIR}（${stateWritable ? '可读写' : '不可写'}）`);
+  lines.push(`config       ${CONFIG_FILE}`);
+  lines.push(`profileHome  ${PROFILE_HOME}（来源 ${PROFILE_HOME_SOURCE}）`);
   lines.push(
-    `state        ${STATE_DIR}（来源 ${STATE_DIR_SOURCE}，${stateWritable ? '可写' : '不可写'}）`,
+    `browserMode  ${
+      selected
+        ? `${selected.effectiveMode}（请求 ${selected.requestedMode ?? 'auto'}，来源 ${selected.modeSource}${selected.fallback ? '，已回退' : ''}）`
+        : `不可用：${selectionError}`
+    }`,
   );
   lines.push(
     `runtime      ${
-      resolved
-        ? resolved.source === 'pinned'
-          ? `pinned ${resolved.version}（${resolved.platform}）`
-          : 'system（up --system）'
-        : binary
-          ? 'system（未安装 pinned）'
-          : '不可用'
+      !selected
+        ? `不可用：${selectionError}`
+        : firefoxSelected
+          ? selected.source === 'system'
+            ? `系统 Firefox（${selected.firefoxPath}）`
+            : `固定版本 Firefox ${selected.version}${pinnedFirefox?.platform ? `（${pinnedFirefox.platform}）` : ''}`
+          : selected.source === 'pinned'
+            ? `pinned Chromium ${selected.version}（${selected.platform}）`
+            : `系统 Chrome（${selected.path}）`
     }`,
   );
-  lines.push(`chrome       ${binary ?? '未找到'}`);
+  lines.push(`chrome       ${firefoxSelected ? '（当前模式未使用）' : binary ?? '未找到'}`);
+  lines.push(`firefox      ${firefoxSelected ? (selected.firefoxPath ?? binary) : pinnedFirefox?.firefoxPath ?? findFirefox() ?? '未找到'}`);
+  lines.push(`geckodriver  ${firefoxSelected ? selected.driverPath : pinnedFirefox?.driverPath ?? findGeckodriver() ?? '未找到'}`);
   lines.push(`cache        ${CACHE_DIR}`);
 
   // 默认启动模式与隔离显示后端；不可用时如实说明，不假装。
@@ -468,7 +560,7 @@ async function cmdDoctor(chromePath) {
   }
 
   const installed = await listInstalled();
-  lines.push(`installed    ${installed.length} 个`);
+  lines.push(`installed    Chromium ${installed.length} 个 / Firefox ${pinnedFirefox ? 1 : 0} 个`);
 
   let persistentProfiles = [];
   try {
@@ -491,8 +583,8 @@ async function cmdDoctor(chromePath) {
     lines.push('             默认一次性（profiles/temp，关闭即删）；--profile <name> 可跨会话保留登录态');
   }
 
-  if (binary) {
-    const session = await Session.open({ chromePath: binary });
+  if (!selectionError) {
+    const session = await Session.open(chromePath ? { chromePath: binary } : {});
     try {
       lines.push(`browser      ${session.browser.product}`);
       lines.push(
@@ -508,12 +600,20 @@ async function cmdDoctor(chromePath) {
         );
       }
       lines.push(`viewport     ${session.viewport.w}×${session.viewport.h} @${session.viewport.dpr}`);
-      lines.push('input        CDP（T0 通用档：事件可信，但不移动系统光标）');
+      lines.push(
+        session.engine === 'firefox'
+          ? 'input        WebDriver BiDi（可信鼠标/键盘/触摸；支持原子双击；不支持显式 IME 组合与合成 HTML5 drop）'
+          : 'input        CDP（T0 通用档：事件可信，但不移动系统光标）',
+      );
       lines.push('capability   真实光标 ✗  平台隔离 ✓  需要管理员 ✗');
       lines.push('observe      outline / compact / focus / cursor / semantic / brief / thumb(L1) / region(L2) / ocr；stream(L3) ✗');
       lines.push('events       navigation / network / console / dialog / download / error');
       lines.push('extract      fields / table / links / text（确定性，不接模型）');
-      lines.push('login        扩展导出 / 内置窗口登录 → 持久 profile（不需要密码；不 attach 用户浏览器）');
+      lines.push(
+        session.engine === 'firefox'
+          ? 'login        内置登录窗口 / cookie 导入 → 持久 Firefox profile（不需要密码；分区 cookie 如实跳过）'
+          : 'login        扩展导出 / 内置窗口登录 → 持久 profile（不需要密码；不 attach 用户浏览器）',
+      );
       const ocr = await probeOcr();
       lines.push(
         `ocr          ${
@@ -543,11 +643,13 @@ async function cmdDoctor(chromePath) {
       );
       const webdriver = await session.eval('String(navigator.webdriver)').catch(() => 'unknown');
       lines.push(
-        `fingerprint  navigator.webdriver=${webdriver}${
-          automationFlagActive() ? '（AutomationControlled 已关）' : `（${ENV_PREFIX}_NO_AUTOMATION_FLAG=1）`
-        }`,
+        session.engine === 'firefox'
+          ? `fingerprint  navigator.webdriver=${webdriver}（Firefox 原生自动化标志，不等同于 Chromium 隐藏策略）`
+          : `fingerprint  navigator.webdriver=${webdriver}${
+              automationFlagActive() ? '（AutomationControlled 已关）' : `（${ENV_PREFIX}_NO_AUTOMATION_FLAG=1）`
+            }`,
       );
-      if (webdriver === 'true') lines.push('             提示：webdriver=true（应恒为 false，见 README 的已知边界）');
+      if (webdriver === 'true' && session.engine !== 'firefox') lines.push('             提示：webdriver=true（应恒为 false，见 README 的已知边界）');
     } finally {
       await session.close();
     }
@@ -1196,7 +1298,7 @@ async function cmdLoginBrowser({ profile, replace, chromePath, json }) {
 
   let session;
   try {
-    session = await openLoginBrowser({ chromePath });
+    session = await openLoginBrowser({ chromePath, profile });
   } catch (error) {
     process.stderr.write(`✗ 打不开登录窗口：${error.message}\n`);
     process.exitCode = 1;
@@ -1223,7 +1325,23 @@ async function cmdLoginBrowser({ profile, replace, chromePath, json }) {
     }
 
     process.stdout.write(`✓ 捕获 ${captured.cookies.length} 条 cookie（${captured.domains} 个站点）\n`);
-    const result = await importWithBusyRetry({ profile, cookies: captured.cookies, chromePath, replace });
+    let result;
+    if (session.firefoxLogin) {
+      // Firefox：直接提交克隆 profile，保留 CHIPS 分区属性和其它站点数据。
+      const committed = await commitFirefoxLoginProfile(session);
+      result = {
+        ...committed,
+        imported: committed.copiedCookies,
+        accepted: committed.copiedCookies,
+        verified: committed.copiedCookies,
+        domains: captured.domains,
+        batches: 0,
+        sessionConverted: committed.sessionConverted,
+        replaced: false,
+      };
+    } else {
+      result = await importWithBusyRetry({ profile, cookies: captured.cookies, chromePath, replace });
+    }
 
     if (json) {
       process.stdout.write(`${JSON.stringify({
@@ -1248,7 +1366,9 @@ async function cmdLoginBrowser({ profile, replace, chromePath, json }) {
     if (captured.dropped) process.stdout.write(`  丢弃 ${captured.dropped} 条非法/过期 cookie\n`);
     if (result.sessionConverted) process.stdout.write(`  ${result.sessionConverted} 条 session cookie 已改为 30 天后过期（否则关掉浏览器就丢）\n`);
     if (captured.truncated) process.stdout.write(`  超出上限，截断 ${captured.truncated} 条\n`);
-    process.stdout.write('  登录窗口已关闭，临时 profile 已删除。\n');
+    process.stdout.write(session?.firefoxLogin === null && result?.method === 'firefox-profile-clone'
+      ? '  登录窗口已关闭，克隆 profile 已换入目标；旧副本已删除。\n'
+      : '  登录窗口已关闭，临时 profile 已删除。\n');
     process.stdout.write(`  之后用 --profile ${profile} 打开即为已登录；profile 目录就是登录凭证，别共享、别提交。\n`);
   } catch (error) {
     if (error?.code === 'CANCELLED') {
@@ -1259,7 +1379,7 @@ async function cmdLoginBrowser({ profile, replace, chromePath, json }) {
     process.stderr.write(`✗ 读取/导入登录态失败：${error.message}\n`);
     process.exitCode = 1;
   } finally {
-    await session.close().catch(() => {});
+    await cancelFirefoxLoginProfile(session).catch(() => {});
   }
 }
 
@@ -1455,3 +1575,4 @@ main().catch((error) => {
   if (env('DEBUG')) process.stderr.write(`${error.stack}\n`);
   process.exitCode = 1;
 });
+}

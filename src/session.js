@@ -6,7 +6,7 @@
 import path from 'node:path';
 import { CDP } from './cdp.js';
 import { launchChrome } from './chrome.js';
-import { resolveChrome } from './runtime.js';
+import { resolveBrowser } from './engine.js';
 import { prepareExtension, prepareExtensions, readManifest, extensionPages } from './extensions.js';
 import { CDPInput } from './input-cdp.js';
 import { runSteps } from './actions.js';
@@ -123,7 +123,11 @@ export class Session {
    * @param {{headless?: boolean, width?: number, height?: number, chromePath?: string, recover?: boolean}} [options]
    */
   static async open(options = {}) {
-    const resolved = options.chromePath ? null : await resolveChrome();
+    const resolved = options.chromePath ? null : await resolveBrowser({ browserMode: options.browserMode });
+    if (!options.chromePath && resolved?.engine === 'firefox') {
+      const { FirefoxSession } = await import('./firefox/session.js');
+      return FirefoxSession.open({ ...options, resolved });
+    }
     const chromePath = options.chromePath ?? resolved?.path;
     const chromeVersion = options.chromeVersion ?? resolved?.version ?? undefined;
     const preparedExtensions = options.extensions?.length
@@ -153,6 +157,8 @@ export class Session {
         extensionRuntime: options.extensionRuntime,
         incognito: options.incognito === true,
         profile: options.profile,
+        engine: 'chromium',
+        browserMode: resolved?.requestedMode ?? options.browserMode ?? null,
       },
     });
     try {
@@ -179,6 +185,7 @@ export class Session {
     launchOptions,
   }) {
     this.chrome = chrome;
+    this.engine = 'chromium';
     this.mode = mode ?? chrome?.mode ?? (headless === false ? 'visible' : 'headless');
     this.headless = this.mode === 'headless';
     /**

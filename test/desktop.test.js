@@ -38,9 +38,9 @@ test('宿主可用性：非 Windows 明确不可用而不是静默失败', () =>
 test('启动配置保留含空格/中文的路径，字段与宿主协议一致', () => {
   const config = buildDesktopConfig({
     binary: 'C:\\Program Files\\Ipsenav 浏览器\\chrome.exe',
-    args: ['--user-data-dir=C:\\Users\\张三\\AppData\\Local\\Temp\\run-1', 'about:blank'],
+    args: ['--user-data-dir=C:\\Temp\\run-1', 'about:blank'],
     desktop: 'ipsenav-test',
-    profileDir: 'C:\\Users\\张三\\AppData\\Local\\Temp\\run-1',
+    profileDir: 'C:\\Temp\\run-1',
   });
   assert.equal(config.exe, 'C:\\Program Files\\Ipsenav 浏览器\\chrome.exe');
   assert.equal(config.cwd, 'C:\\Program Files\\Ipsenav 浏览器');

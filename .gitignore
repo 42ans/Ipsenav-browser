@@ -2,6 +2,7 @@
 # 注意：.ipsenav/profiles 里是真实登录态，绝不入库
 .ipsenav/
 out/
+.shots/
 node_modules/
 *.log
 

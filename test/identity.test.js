@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 import { ENV_PREFIX, NAME, env, envLabel } from '../src/identity.js';
@@ -32,16 +32,21 @@ test('envLabel()：只展示新名', () => {
   assert.equal(envLabel('LAUNCH_MODE'), 'IPSENAV_LAUNCH_MODE');
 });
 
-test('状态目录：IPSENAV_HOME 生效', async () => {
+test('主目录：IPSENAV_HOME 指向主目录，状态放在其 .ipsenav 下', async () => {
   const dir = path.join(os.tmpdir(), `ipsenav-identity-${process.pid}-${Math.random().toString(36).slice(2, 8)}`);
   try {
     const result = spawnSync(
       process.execPath,
-      ['--input-type=module', '-e', "import { STATE_DIR } from './src/paths.js'; console.log(STATE_DIR);"],
+      ['--input-type=module', '-e', "import { STATE_DIR, HOME_DIR, CONFIG_FILE } from './src/paths.js'; console.log(JSON.stringify({ STATE_DIR, HOME_DIR, CONFIG_FILE }));"],
       { cwd: ROOT, encoding: 'utf8', env: { ...process.env, IPSENAV_HOME: dir } },
     );
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout.trim(), dir);
+    const output = JSON.parse(result.stdout);
+    assert.equal(output.HOME_DIR, path.resolve(dir));
+    assert.equal(output.STATE_DIR, path.join(path.resolve(dir), '.ipsenav'));
+    assert.equal(output.CONFIG_FILE, path.join(path.resolve(dir), '.ipsenav', 'config.json'));
+    const config = JSON.parse(await readFile(output.CONFIG_FILE, 'utf8'));
+    assert.equal(config.profileHome, path.join(path.resolve(dir), '.ipsenav', 'profiles'));
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }

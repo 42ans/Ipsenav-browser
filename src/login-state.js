@@ -95,7 +95,8 @@ export function normalizeCookie(raw) {
   if (raw.session === true) {
     expires = -1;
   } else {
-    const rawExpires = raw.expirationDate ?? raw.expires;
+    // Firefox BiDi storage.getCookies 使用 expiry（秒）；Chromium/扩展使用后两个字段。
+    const rawExpires = raw.expirationDate ?? raw.expires ?? raw.expiry;
     if (typeof rawExpires === 'number' && Number.isFinite(rawExpires) && rawExpires > 0) {
       expires = Math.floor(rawExpires);
     }
@@ -221,6 +222,9 @@ export async function importLoginState({ profile, cookies, chromePath, mode = 'h
   const startedAt = Date.now();
   const session = await Session.open({ profile, mode, chromePath, recover: false });
   try {
+    if (session.engine === 'firefox') {
+      return await importFirefoxLoginState({ session, profile, cookies, replace, startedAt });
+    }
     if (replace) await session.cdp.send('Storage.clearCookies').catch(() => {});
 
     // session cookie 必须先持久化，否则 import 一关浏览器就没了。
@@ -274,4 +278,71 @@ export async function importLoginState({ profile, cookies, chromePath, mode = 'h
   } finally {
     await session.close().catch(() => {});
   }
+}
+
+/**
+ * Firefox 写回：在真正持久的 Firefox profile 里短暂打开 about:blank，用 BiDi
+ * storage.setCookie 写入。分区 cookie 没有对应的 setCookie 分区语义，跳过并报告，
+ * 不把它降级写成普通 cookie。
+ */
+async function importFirefoxLoginState({ session, profile, cookies, replace, startedAt }) {
+  if (replace) await session.bidi.send('storage.deleteCookies', {}).catch(() => {});
+  const prepared = [];
+  const skipped = [];
+  let sessionConverted = 0;
+  for (const cookie of cookies) {
+    if (cookie.partitionKey) {
+      skipped.push({ name: cookie.name, domain: cookie.domain, reason: 'partitioned' });
+      continue;
+    }
+    const item = persistSessionCookie(cookie);
+    if (item.converted) sessionConverted += 1;
+    prepared.push(item.cookie);
+  }
+  const supported = prepared;
+  let accepted = 0;
+  let batches = 0;
+  for (let offset = 0; offset < supported.length; offset += BATCH_SIZE) {
+    const batch = supported.slice(offset, offset + BATCH_SIZE);
+    batches += 1;
+    for (const cookie of batch) {
+      const payload = {
+        name: cookie.name,
+        value: { type: 'string', value: cookie.value },
+        domain: cookie.domain,
+        path: cookie.path,
+        httpOnly: cookie.httpOnly === true,
+        secure: cookie.secure === true,
+        expiry: cookie.expires,
+      };
+      const sameSite = cookie.sameSite?.toLowerCase();
+      if (sameSite && ['none', 'lax', 'strict'].includes(sameSite)) payload.sameSite = sameSite;
+      try {
+        await session.bidi.send('storage.setCookie', { cookie: payload });
+        accepted += 1;
+      } catch {
+        // 单条失败（例如 SameSite=None 但非 secure）不中断整次导入，按 accepted/verified 如实报告。
+      }
+    }
+  }
+  const { cookies: stored = [] } = await session.bidi.send('storage.getCookies', {});
+  const wanted = new Set(supported.map(cookieKey));
+  let verified = 0;
+  for (const cookie of stored) {
+    const normalized = normalizeCookie(cookie);
+    if (normalized && wanted.has(cookieKey(normalized))) verified += 1;
+  }
+  return {
+    profile,
+    imported: supported.length,
+    accepted,
+    verified,
+    domains: new Set(supported.map((cookie) => cookie.domain.replace(/^\./, ''))).size,
+    batches,
+    sessionConverted,
+    replaced: Boolean(replace),
+    skippedPartitioned: skipped.length,
+    skipped,
+    durationMs: Date.now() - startedAt,
+  };
 }

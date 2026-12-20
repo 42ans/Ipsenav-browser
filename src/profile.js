@@ -179,32 +179,43 @@ export async function listProfiles() {
   }
 
   const result = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    if (entry.name === 'temp' || entry.name.startsWith('run-')) continue;
-    const dir = path.join(PROFILES_DIR, entry.name);
-    let info;
-    try {
-      info = await stat(dir);
-    } catch {
-      continue;
+  const collect = async (baseDir, engine, only = entries) => {
+    for (const entry of only) {
+      if (!entry.isDirectory()) continue;
+      if (entry.name === 'temp' || entry.name.startsWith('run-') || entry.name.startsWith('ff-run-')) continue;
+      if (entry.name.startsWith('.')) continue;
+      const dir = path.join(baseDir, entry.name);
+      let info;
+      try {
+        info = await stat(dir);
+      } catch {
+        continue;
+      }
+      const lock = await readProfileLock(dir);
+      const lockInfo = lock
+        ? {
+            pid: lock.pid ?? null,
+            startedAt: lock.startedAt ?? null,
+            host: lock.host ?? null,
+            alive: sameHost(lock.host) && isPidAlive(lock.pid),
+          }
+        : null;
+      result.push({
+        name: entry.name,
+        dir,
+        lastUsedAt: new Date(info.mtimeMs).toISOString(),
+        locked: Boolean(lockInfo?.alive),
+        lock: lockInfo,
+        ...(engine === 'firefox' ? { engine: 'firefox' } : {}),
+      });
     }
-    const lock = await readProfileLock(dir);
-    const lockInfo = lock
-      ? {
-          pid: lock.pid ?? null,
-          startedAt: lock.startedAt ?? null,
-          host: lock.host ?? null,
-          alive: sameHost(lock.host) && isPidAlive(lock.pid),
-        }
-      : null;
-    result.push({
-      name: entry.name,
-      dir,
-      lastUsedAt: new Date(info.mtimeMs).toISOString(),
-      locked: Boolean(lockInfo?.alive),
-      lock: lockInfo,
-    });
+  };
+  await collect(PROFILES_DIR, 'chromium');
+  try {
+    const firefoxEntries = await readdir(path.join(PROFILES_DIR, '.firefox'), { withFileTypes: true });
+    await collect(path.join(PROFILES_DIR, '.firefox'), 'firefox', firefoxEntries);
+  } catch {
+    // 没有 Firefox profile 命名空间
   }
   result.sort((a, b) => a.name.localeCompare(b.name));
   return result;

@@ -16,6 +16,7 @@ export const Codes = {
   LLM_ERROR: 'LLM_ERROR',
   PROFILE_BUSY: 'PROFILE_BUSY',
   SECRET_MISSING: 'SECRET_MISSING',
+  CONFIG_INVALID: 'CONFIG_INVALID',
 };
 
 export class IpsenavError extends Error {

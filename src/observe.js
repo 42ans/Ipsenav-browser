@@ -229,12 +229,16 @@ async function getIndex(session, meta, options) {
     return cached;
   }
 
-  const [domSnapshot, axTree] = await Promise.all([
-    session.send('DOMSnapshot.captureSnapshot', { computedStyles: [], includePaintOrder: false, includeDOMRects: false }),
-    session.send('Accessibility.getFullAXTree', {}),
-  ]);
-
-  const index = buildIndex(domSnapshot, axTree, meta);
+  let index;
+  if (typeof session.capturePageIndex === 'function') {
+    index = await session.capturePageIndex(meta, options);
+  } else {
+    const [domSnapshot, axTree] = await Promise.all([
+      session.send('DOMSnapshot.captureSnapshot', { computedStyles: [], includePaintOrder: false, includeDOMRects: false }),
+      session.send('Accessibility.getFullAXTree', {}),
+    ]);
+    index = buildIndex(domSnapshot, axTree, meta);
+  }
   index.mutationVersion = await session.mutationVersion();
   session.observationIndex = index;
   return index;
@@ -739,6 +743,7 @@ function fitNodes(session, snapshot, maxBytes, minNodes, meta, snapshotId) {
 
 /** 遮挡检测：只对可交互且在视口内的节点做，最多 40 个、总预算 800ms。 */
 function markOcclusion(session, nodes, meta) {
+  if (typeof session.markOcclusion === 'function') return session.markOcclusion(nodes);
   const targets = nodes.filter((node) => node.actions.length > 0 && node.visible !== false).slice(0, 40);
   if (targets.length === 0) return;
 

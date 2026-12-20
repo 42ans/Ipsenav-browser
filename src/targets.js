@@ -380,6 +380,7 @@ async function resolveText(session, text, frameId) {
  * @param {{ref?: string, selector?: string, role?: string, name?: string, text?: string, point?: number[], frameId?: string|null, strict?: boolean, scroll?: boolean}} spec
  */
 export async function resolveTarget(session, spec = {}) {
+  if (typeof session.resolveFirefoxTarget === 'function') return session.resolveFirefoxTarget(spec);
   const frameId = spec.frameId ?? session.frameId ?? null;
 
   if (Array.isArray(spec.point)) {

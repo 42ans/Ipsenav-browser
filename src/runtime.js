@@ -14,11 +14,13 @@ import { createWriteStream, existsSync } from 'node:fs';
 import { chmod, mkdir, readFile, rename, rm, writeFile, stat, readdir } from 'node:fs/promises';
 import { once } from 'node:events';
 import path from 'node:path';
-import { CACHE_DIR, ROOT, STATE_DIR } from './paths.js';
+import { CACHE_DIR, CONFIG_FILE, ROOT } from './paths.js';
 import { extractZip } from './zip.js';
-import { env } from './identity.js';
+import { STATE_DIR_NAME, env } from './identity.js';
 
 export const MANIFEST_PATH = path.join(ROOT, 'runtime.json');
+/** 随核心目录保存的 pinned 构建；工作区主目录没有时仍可复用它。 */
+const PACKAGE_CACHE_DIR = path.join(ROOT, STATE_DIR_NAME, 'cache');
 
 /** 当前平台在清单里的键名。 */
 export function platformKey() {
@@ -56,15 +58,31 @@ export async function resolvePinnedChrome({ manifestPath = MANIFEST_PATH, cacheD
 }
 
 /**
+ * 已安装的固定 Chromium：先看当前主目录缓存，再看核心包根缓存。
+ * engine 的显式模式与默认自动路径共用这个回退，避免切换工作区后重复下载。
+ */
+export async function resolveInstalledChromium({ manifestPath = MANIFEST_PATH, cacheDir = CACHE_DIR } = {}) {
+  const cacheDirs = [cacheDir];
+  if (path.resolve(cacheDir) === path.resolve(CACHE_DIR) && path.resolve(PACKAGE_CACHE_DIR) !== path.resolve(CACHE_DIR)) {
+    cacheDirs.push(PACKAGE_CACHE_DIR);
+  }
+  for (const dir of cacheDirs) {
+    const pinned = await resolvePinnedChrome({ manifestPath, cacheDir: dir });
+    if (pinned) return pinned;
+  }
+  return null;
+}
+
+/**
  * 会话默认用哪个浏览器：
  * 1. 用户执行过 `up --system` → 系统 Chrome；
- * 2. 已安装 pinned 构建 → pinned；
+ * 2. 已安装 pinned 构建 → pinned；当前主目录没有时再看核心目录下的安装；
  * 3. 否则系统 Chrome（由 chrome.js 兜底查找）。
  */
 export async function resolveChrome({ manifestPath = MANIFEST_PATH, cacheDir = CACHE_DIR } = {}) {
   let config = null;
   try {
-    config = JSON.parse(await readFile(path.join(STATE_DIR, 'config.json'), 'utf8'));
+    config = JSON.parse(await readFile(CONFIG_FILE, 'utf8'));
   } catch {
     config = null;
   }
@@ -73,8 +91,14 @@ export async function resolveChrome({ manifestPath = MANIFEST_PATH, cacheDir = C
     return { path: config.chromePath, source: 'system', version: null, platform: platformKey() };
   }
 
-  const pinned = await resolvePinnedChrome({ manifestPath, cacheDir });
-  if (pinned) return pinned;
+  const cacheDirs = [cacheDir];
+  if (path.resolve(cacheDir) === path.resolve(CACHE_DIR) && path.resolve(PACKAGE_CACHE_DIR) !== path.resolve(CACHE_DIR)) {
+    cacheDirs.push(PACKAGE_CACHE_DIR);
+  }
+  for (const dir of cacheDirs) {
+    const pinned = await resolvePinnedChrome({ manifestPath, cacheDir: dir });
+    if (pinned) return pinned;
+  }
 
   if (config?.chromePath && existsSync(config.chromePath)) {
     return { path: config.chromePath, source: 'system', version: null, platform: platformKey() };
@@ -171,10 +195,14 @@ export async function ensureChromium({ manifestPath = MANIFEST_PATH, cacheDir = 
   }
 }
 
-async function downloadArchive({ manifest, entry, platform, target, onProgress }) {
+export async function downloadArchive({ manifest, entry, platform, target, onProgress }) {
   const urls = [];
-  if (entry.url && manifest.source) urls.push(joinUrl(manifest.source, entry.url));
-  if (entry.url && manifest.mirror) urls.push(joinUrl(manifest.mirror, entry.url));
+  if (entry.url && /^https?:\/\//i.test(entry.url)) {
+    urls.push(entry.url);
+  } else {
+    if (entry.url && manifest.source) urls.push(joinUrl(manifest.source, entry.url));
+    if (entry.url && manifest.mirror) urls.push(joinUrl(manifest.mirror, entry.url));
+  }
   if (entry.mirrorUrl && manifest.mirror) urls.push(joinUrl(manifest.mirror, entry.mirrorUrl));
   if (urls.length === 0) throw new Error(`没有可用的下载地址（${platform}）`);
 

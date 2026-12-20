@@ -10,7 +10,7 @@ import { PROFILES_DIR } from './paths.js';
 import { listProfiles, normalizeProfileName, removeProfile } from './profile.js';
 import { listSecrets, removeSecret, setSecret } from './vault.js';
 import { importLoginState, parseLoginExport } from './login-state.js';
-import { captureLoginCookies, openLoginBrowser } from './login-browser.js';
+import { captureLoginCookies, openLoginBrowser, commitFirefoxLoginProfile, cancelFirefoxLoginProfile } from './login-browser.js';
 import { imageMime, imageSize } from './image.js';
 
 const PROTOCOL_VERSION = 1;
@@ -47,7 +47,7 @@ export async function serve({ input = process.stdin, output = process.stdout } =
     /** 宿主退出前的收尾：关掉所有会话，避免留下孤儿浏览器。 */
     shutdown: async () => {
       for (const entry of [...logins.values()]) {
-        await entry.session.close().catch(() => {});
+        await cancelFirefoxLoginProfile(entry.session).catch(() => {});
       }
       logins.clear();
       for (const session of [...sessions.values()]) {
@@ -73,6 +73,7 @@ export async function serve({ input = process.stdin, output = process.stdout } =
         chromeVersion: params.chromeVersion,
         profile: params.profile,
         recover: params.recover,
+        touch: params.touch,
       });
       const sessionId = `sess_${sessions.size + 1}_${Date.now().toString(36)}`;
       sessions.set(sessionId, session);
@@ -145,6 +146,7 @@ export async function serve({ input = process.stdin, output = process.stdout } =
         height: params.height,
         startUrl: params.url,
         mode: params.mode,
+        profile,
       });
       const loginId = `login_${(logins.size + 1).toString(36)}_${Date.now().toString(36)}`;
       const startedAt = new Date().toISOString();
@@ -169,7 +171,7 @@ export async function serve({ input = process.stdin, output = process.stdout } =
         captured = await captureLoginCookies(entry.session);
       } catch (error) {
         // 窗口没了：清掉这条登录记录，避免后面重试一个死会话。
-        await entry.session.close().catch(() => {});
+        await cancelFirefoxLoginProfile(entry.session).catch(() => {});
         logins.delete(params.loginId);
         throw error;
       }
@@ -180,6 +182,33 @@ export async function serve({ input = process.stdin, output = process.stdout } =
         );
       }
 
+      if (entry.session.firefoxLogin) {
+        // Firefox：cookie 不逐条重写（会丢失 CHIPS 分区位）；把克隆 profile 原样换回目标。
+        try {
+          const result = await commitFirefoxLoginProfile(entry.session);
+          logins.delete(params.loginId);
+          return {
+            ...result,
+            imported: result.copiedCookies,
+            accepted: result.copiedCookies,
+            verified: result.copiedCookies,
+            domains: captured.domains,
+            batches: 0,
+            sessionConverted: result.sessionConverted,
+            replaced: false,
+            dropped: captured.dropped,
+            duplicates: captured.duplicates,
+            truncated: captured.truncated,
+            topDomains: captured.topDomains,
+          };
+        } catch (error) {
+          if (error?.extra?.windowStillOpen) throw error;
+          await cancelFirefoxLoginProfile(entry.session).catch(() => {});
+          logins.delete(params.loginId);
+          throw error;
+        }
+      }
+
       const result = await importLoginState({
         profile: entry.profile,
         cookies: captured.cookies,
@@ -188,7 +217,7 @@ export async function serve({ input = process.stdin, output = process.stdout } =
         replace: params.replace === true,
       });
 
-      await entry.session.close().catch(() => {});
+      await cancelFirefoxLoginProfile(entry.session).catch(() => {});
       logins.delete(params.loginId);
       return {
         ...result,
@@ -202,7 +231,7 @@ export async function serve({ input = process.stdin, output = process.stdout } =
     'login.cancel': async (params = {}) => {
       const entry = logins.get(params.loginId);
       if (!entry) return { cancelled: false };
-      await entry.session.close().catch(() => {});
+      await cancelFirefoxLoginProfile(entry.session).catch(() => {});
       logins.delete(params.loginId);
       return { cancelled: true };
     },

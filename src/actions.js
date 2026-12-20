@@ -423,11 +423,22 @@ async function click(session, step, seed, timing) {
 
   const button = step.button ?? 'left';
   const clicks = clamp(Number(step.clicks ?? 1), 1, 3);
-  for (let i = 1; i <= clicks; i += 1) {
-    session.input.mouseDownFast(button, { ...pointer, clickCount: i });
-    await sleep(30 + (seed % 50));
-    session.input.mouseUpFast(button, { ...pointer, clickCount: i });
-    if (i < clicks) await sleep(80 + (seed % 60));
+  if (session.input.multiClick && clicks > 1) {
+    // Firefox：一次 BiDi 请求完成整串 down/up；拆开请求会重置浏览器连击计数。
+    await session.input.multiClick(button, clicks, {
+      ...pointer,
+      x: point.x,
+      y: point.y,
+      downMs: 30 + (seed % 50),
+      gapMs: 80 + (seed % 60),
+    });
+  } else {
+    for (let i = 1; i <= clicks; i += 1) {
+      session.input.mouseDownFast(button, { ...pointer, clickCount: i });
+      await sleep(30 + (seed % 50));
+      session.input.mouseUpFast(button, { ...pointer, clickCount: i });
+      if (i < clicks) await sleep(80 + (seed % 60));
+    }
   }
   await flushGuarded(session);
 
