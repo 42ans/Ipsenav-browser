@@ -1,8 +1,8 @@
 # 核心变更记录
 
-本文件记录 `ipsenav-browser-core` 对使用者可见的变化与升级要点。当前源码版本为 `0.24.0`，尚未发布；上一个公开发布版本为 `0.23.0`。
+本文件记录 `ipsenav-browser-core` 对使用者可见的变化与升级要点。当前源码版本与 npm 最新版均为 `0.24.0`；上一个公开发布版本为 `0.23.0`。
 
-## 0.24.0 · 待发布（2026-12-20 收尾）
+## 0.24.0 · 2026-12-20
 
 ### 平台与浏览器后端
 
@@ -37,7 +37,7 @@
 
 ### 升级须知
 
-- 核心包版本从 `0.23.0` 升至 `0.24.0`。发布后全局安装使用 `npm install -g ipsenav-browser-core@latest`，随后运行 `ipsenav doctor` 确认实际版本、后端与运行时。
+- 核心包版本从 `0.23.0` 升至 `0.24.0`。升级时使用 `npm install -g ipsenav-browser-core@latest`，随后运行 `ipsenav doctor` 确认实际版本、后端与运行时。
 - 0.23.0 及更早版本把 `IPSENAV_HOME` 当作状态目录本身。升级到 0.24.0 后，该变量指向主目录。需要保留命名 Profile 与登录态时，在升级前把旧 `<Profile 根>/<名字>/` 复制到新位置，通常为 `<主目录>/.ipsenav/profiles/<名字>/`，或通过 `profileHome`、`IPSENAV_PROFILE_HOME` 指向旧目录。升级不会自动迁移 profile。
 - 新后端与浏览器模式不改变未配置时的默认选择。需要 Firefox 时在 Linux x64 运行 `ipsenav up --firefox` 并设置 `browser_mode` 或 `IPSENAV_BROWSER_MODE`；Windows 与其他平台暂时只使用 Chromium 后端。
-- DeepSeek Harness 插件 0.13.0 依赖核心 `^0.24.0`，当前同样尚未发布。发布后更新插件会一并取得匹配的核心；插件的状态与 Profile 迁移步骤见插件仓库的 `CHANGELOG.md` 与 README。
+- DeepSeek Harness 插件 0.13.0 依赖核心 `^0.24.0`，与核心同批发布。更新插件会一并取得匹配的核心；插件的状态与 Profile 迁移步骤见插件仓库的 `CHANGELOG.md` 与 README。
