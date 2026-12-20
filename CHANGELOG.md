@@ -1,15 +1,19 @@
 # 核心变更记录
 
-本文件记录 `ipsenav-browser-core` 对使用者可见的变化与升级要点。npm 最新版与 `package.json` 版本均为 `0.24.0`，上一个公开发布版本为 `0.23.0`。`main` 在 `v0.24.0` 标签之后另有未发布修复，见下一节；它们不在已发布的 `0.24.0` 包内。
+本文件记录 `ipsenav-browser-core` 对使用者可见的变化与升级要点。npm 最新版与上一正式版均为 `0.24.0`；`main` 与 `package.json` 当前为待发布的 `0.24.1`，包含发布后修复，见下一节。
 
-## 未发布 · 计划随下一个补丁版发布
+## 0.24.1 · 2026-12-20（待发布）
 
 ### 修复
 
 - Chromium 启动时不再只等 `DevToolsActivePort` 文件：也会认领本次实例写入 stderr 的回环 DevTools WebSocket 地址，并向本进程挑选的调试端口查询 `/json/version`。部分环境中的 Chromium 157 会打印监听地址但不落文件，旧逻辑会等到超时。
 - 关闭会话时等待命令行指向本 profile 的浏览器进程真正退出；只有在超时后才定向收尾。浏览器关闭调试端口后还要把持久 cookie 等数据写回 profile，提前释放锁会让紧接着重开的会话读不到刚导入的登录态。
 
-这两项修复已通过 `main` 上 Ubuntu 24.04 与 Windows 的 CI，但尚未进入 npm `0.24.0` 或 GitHub Release `v0.24.0`。升级须知仍以下一正式补丁版的发布说明为准。
+### 升级须知
+
+- 本次为 `0.24.0` 的补丁修复，不改变命令、配置字段、状态目录或 Profile 布局，从 `0.24.0` 升级无需迁移 Profile。
+- `0.24.1` 尚未发布到 npm，也没有对应的 Git 标签或 GitHub Release；npm 最新版仍为 `0.24.0`。发布后可使用 `npm install -g ipsenav-browser-core@0.24.1` 升级，并运行 `ipsenav doctor` 与 `ipsenav --help` 确认实际版本。
+- DeepSeek Harness 插件 `0.13.0` 的依赖范围 `ipsenav-browser-core@^0.24.0` 已包含 `0.24.1`。待核心补丁版发布后，新安装可按该范围取得新核心；是否更新插件锁文件并发布插件补丁版另行决定。
 
 ## 0.24.0 · 2026-12-20
 

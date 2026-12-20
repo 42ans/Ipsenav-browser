@@ -8,7 +8,7 @@
 
 按任务组织的完整操作说明见[用户手册](https://github.com/42ans/Ipsenav-browser/blob/main/MANUAL.md)，覆盖基本概念、安装、配置、命令行、stdio JSON-RPC、各动作原语的字段与示例、观察、抽取、登录、扩展、恢复、Firefox 边界、易错点与完整示例。安装后可运行 `ipsenav help` 查看章节目录，运行 `ipsenav help <paramid>` 读取单个章节。
 
-> npm 最新版与 `v0.24.0` 标签对应 `0.24.0`，已于 2026-12-20 发布到 npm 与 GitHub Releases；下文的 `0.24.0` 安装包、标签与升级步骤对应当前发布。`main` 在标签之后另有两项待随下一个补丁版发布的修复，见 [变更记录](https://github.com/42ans/Ipsenav-browser/blob/main/CHANGELOG.md)。
+> npm 最新版与 `v0.24.0` 标签仍对应 `0.24.0`，已于 2026-12-20 发布到 npm 与 GitHub Releases；下文的 `0.24.0` 安装包、标签与升级步骤对应当前已发布版本。当前源码版本为待发布的 `0.24.1`，包含两项发布后修复，尚未发布到 npm、创建标签或 GitHub Release，见 [变更记录](https://github.com/42ans/Ipsenav-browser/blob/main/CHANGELOG.md)。
 
 ## 能力
 

@@ -1,6 +1,6 @@
 {
   "name": "ipsenav-browser-core",
-  "version": "0.24.0",
+  "version": "0.24.1",
   "type": "module",
   "description": "Browser automation core for scripts and AI agents: Chromium with isolated display and human-like input, optional Firefox backend on Linux x64, CLI, stdio JSON-RPC and persistent profiles",
   "license": "GPL-3.0-or-later",
