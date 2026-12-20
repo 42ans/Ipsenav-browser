@@ -26,6 +26,7 @@
 - `ipsenav doctor` 报告实际主目录、状态目录、配置、Profile 根、后端、运行时、显示、输入、OCR、模型与凭据库状态；`--json` 不改变文本输出格式。`--chrome` 只覆盖本次检查使用的 Chromium。
 - `ipsenav up --firefox` 在 Linux x64 支持下载固定版本 Firefox 归档与 geckodriver，也支持本地归档与目录；`IPSENAV_FIREFOX` 与 `IPSENAV_GECKODRIVER` 只在该平台可指向已有可执行文件。其他平台直接拒绝。
 - 修正 CLI 对 `--extension-runtime` 与 `--allow-untrusted` 的解析。用户手册补齐 `doctor`、模型接口、Node 参考 SDK 以及模型请求超时不重试的说明。
+- 内置登录窗口的 CLI 帮助、运行提示与手册区分 Chromium 与 Linux x64 Firefox：Chromium 只复制 cookie，Firefox 克隆并替换目标 profile，不再把所有登录路径都描述成只复制 cookie。
 
 ### 修复
 

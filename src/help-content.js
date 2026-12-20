@@ -668,7 +668,7 @@ Firefox 使用原生 BiDi screencast 直接生成 WebM，\`quality\` 与 \`bitra
 
 ## login · 登录态
 
-核心只保存 cookie，不读取、不保存账号密码，也不连接日常浏览器。登录态写入命名 profile，因此 \`ipsenav login\` 需要 \`--profile <名字>\` 或 \`IPSENAV_PROFILE\`，RPC 需要 \`profile\` 参数。cookie 本身就是登录凭证，持久 profile 与导出的明文文件都按凭据保管。
+Chromium 登录路径只保存 cookie；Linux x64 的 Firefox 登录路径克隆并替换目标 profile，同时保留其中已有的 cookie、分区属性与站点存储。两条路径都不读取、不保存账号密码，也不连接日常浏览器。登录态写入命名 profile，因此 \`ipsenav login\` 需要 \`--profile <名字>\` 或 \`IPSENAV_PROFILE\`，RPC 需要 \`profile\` 参数。cookie 本身就是登录凭证，持久 profile 与导出的明文文件都按凭据保管。
 
 ### 内置登录窗口
 
@@ -676,7 +676,7 @@ Firefox 使用原生 BiDi screencast 直接生成 WebM，\`quality\` 与 \`bitra
 ipsenav login --profile work --browser
 \`\`\`
 
-\`--browser\` 打开可见临时浏览器窗口，不接受 \`--file\`、\`--headless\` 或 \`--isolated\`，也需要交互终端。窗口打开后，网站登录完成并回到终端按回车时，核心捕获 cookie 并写入 \`work\`；没有捕获到 cookie 时可按提示重试，输入 \`q\` 放弃，按 \`Ctrl+C\` 取消会关闭窗口且不写入。取消时命令以状态码 130 退出。
+\`--browser\` 打开可见临时浏览器窗口，不接受 \`--file\`、\`--headless\` 或 \`--isolated\`，也需要交互终端。窗口打开后，网站登录完成并回到终端按回车时，核心捕获 cookie 并把登录态写入 \`work\`：Chromium 导入 cookie，Firefox 提交克隆 profile。没有捕获到 cookie 时可按提示重试，输入 \`q\` 放弃，按 \`Ctrl+C\` 取消会关闭窗口且不写入目标 profile。取消时命令以状态码 130 退出。
 
 Chromium 路径使用无痕上下文与一次性临时 profile，提交时把 cookie 导入目标 profile，关闭窗口后丢弃临时内容；\`--replace\` 在提交前清空目标 profile 已有 cookie。无过期时间的 session cookie 会改为 30 天后过期。导入过程以无头模式启动辅助会话。
 
@@ -837,7 +837,7 @@ Firefox 的固定运行时目前只包含 Linux x64。\`ipsenav up --firefox\` �
 
 Ipsenav 在本机运行 Node.js 进程和真实浏览器，按调用访问网页、执行页面脚本、读写文件并保存登录态。它不是沙箱，不用于隔离不可信网页或第三方代码。上传文件、下载内容、页面脚本与扩展来源由调用方负责。
 
-持久 profile 保存 cookie、localStorage、IndexedDB、缓存与扩展数据。工作区同步、备份、提交或分享时，其中的登录态可能一起泄露。\`.ipsenav/\`、profile 根、扩展导出文件与凭据文件不应进入版本控制、同步盘或共享目录。内置登录窗口只复制登录态，不读取密码；\`vault\` 使用当前用户保护，无法抵御以同一用户身份运行的代码。
+持久 profile 保存 cookie、localStorage、IndexedDB、缓存与扩展数据。工作区同步、备份、提交或分享时，其中的登录态可能一起泄露。\`.ipsenav/\`、profile 根、扩展导出文件与凭据文件不应进入版本控制、同步盘或共享目录。Chromium 内置登录窗口只复制 cookie；Linux x64 Firefox 登录窗口克隆并替换目标 profile。两者都不读取密码；\`vault\` 使用当前用户保护，无法抵御以同一用户身份运行的代码。
 
 调用 \`observe\` 的 \`brief\` 级别或 \`ask\` 时，页面摘录会发往配置的模型服务。核心没有遥测或使用统计上报；安装运行时、按 Web Store ID 获取扩展与扩展自身的网络行为会访问相应服务。浏览器仿真减少部分可观测差异，不保证通过人机验证、不被识别或保持匿名。
 

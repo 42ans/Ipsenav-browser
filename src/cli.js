@@ -99,8 +99,8 @@ const HELP = `ipsenav ${VERSION} — 给 LLM 的浏览器 I/O 层（MVP）
                                    导入浏览器扩展导出的 cookie：不用密码，之后该 profile 即已登录
                                    （省略 --file 则从 stdin 读；扩展在 extensions/login-export，装法见 README）
   ipsenav login --profile <name> --browser
-                                   打开一个临时浏览器窗口，在里面登录后复制 cookie 到该 profile
-                                   （窗口关闭即删；只复制登录态，不保存用户名/密码）
+                                   打开一个可见临时窗口登录并写入该 profile：Chromium 复制 cookie；
+                                   Linux x64 Firefox 克隆并替换目标 profile（窗口关闭即删；不读取密码）
   ipsenav vault set <name>           从 stdin 读凭据：Windows 用 DPAPI，Linux 用系统钥匙环
   ipsenav vault list                 列出凭据名（不显示明文）
   ipsenav vault rm <name>            删除一条凭据
@@ -122,7 +122,7 @@ const HELP = `ipsenav ${VERSION} — 给 LLM 的浏览器 I/O 层（MVP）
   --spec-file <path>    从文件读 extract 规格
   --replace             login 导入前清空 profile 里已有的 cookie
   --keep-file           login 导入成功后保留导出文件（默认删除，避免明文凭证留在磁盘）
-  --browser             login 用内置窗口：本机临时浏览器里登录，回车后复制 cookie（可见窗口，仅此一步）
+  --browser             login 用内置窗口：可见窗口登录后写回 profile（Chromium 复制 cookie；Firefox 克隆 profile）
   --focus <spec>        observe 的焦点：正则字符串，或 {"role":"button","regex":"提交"} 这类 JSON
   --limit/--offset      分页（focus / cursor 默认 20 / 0）
   --depth <n>           focus 的上下文层数（0..2）
@@ -1295,7 +1295,8 @@ async function cmdLogin({ profile, file, browser = false, replace = false, keepF
 }
 
 /**
- * 内置登录窗口：开可见浏览器 → 用户登录 → 回车 → 复制 cookie 到 profile。
+ * 内置登录窗口：开可见浏览器 → 用户登录 → 回车 → 写入 profile。
+ * Chromium 复制 cookie；Firefox 提交目标 profile 的克隆。
  * 非交互环境（管道 / RPC）不支持这条路，明确报错，避免开出一个没人按回车的窗口。
  */
 async function cmdLoginBrowser({ profile, replace, chromePath, json }) {
@@ -1315,10 +1316,15 @@ async function cmdLoginBrowser({ profile, replace, chromePath, json }) {
     return;
   }
 
-  process.stdout.write('登录窗口已打开（临时 profile，关闭即删；不碰你的日常 Chrome）。\n');
+  const firefoxClone = Boolean(session?.firefoxLogin);
+  process.stdout.write(firefoxClone
+    ? '登录窗口已打开（使用目标 Firefox profile 的临时克隆，不碰你的日常 Firefox）。\n'
+    : '登录窗口已打开（临时 profile，关闭即删；不碰你的日常 Chrome）。\n');
   process.stdout.write('  1) 在窗口里登录需要的网站（地址栏直接输入网址）。\n');
   process.stdout.write('  2) 登录完成后回到这里按回车。\n');
-  process.stdout.write('  只复制 cookie，不保存用户名/密码，不复制浏览历史。\n\n');
+  process.stdout.write(firefoxClone
+    ? '  提交时把克隆换入目标 profile，保留已有 Cookie、站点存储与分区属性；不读取密码。\n\n'
+    : '  只复制 cookie，不保存用户名/密码，不复制浏览历史。\n\n');
 
   try {
     let captured;
@@ -1382,7 +1388,9 @@ async function cmdLoginBrowser({ profile, replace, chromePath, json }) {
     process.stdout.write(`  之后用 --profile ${profile} 打开即为已登录；profile 目录就是登录凭证，别共享、别提交。\n`);
   } catch (error) {
     if (error?.code === 'CANCELLED') {
-      process.stderr.write('\n✗ 已取消：登录窗口已关闭，没有写入任何 cookie\n');
+      process.stderr.write(firefoxClone
+        ? '\n✗ 已取消：登录窗口已关闭，没有修改目标 profile\n'
+        : '\n✗ 已取消：登录窗口已关闭，没有写入任何 cookie\n');
       process.exitCode = 130;
       return;
     }

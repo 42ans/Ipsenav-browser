@@ -53,7 +53,7 @@ ipsenav shot --url https://example.com --out shot.png
 
 ### 测试
 
-全量测试由 `node --test` 启动真实 Chromium，覆盖输入、观察、抽取、指纹、登录态、媒体、扩展、恢复、RPC、Linux 显示与凭据、浏览器模式、配置、帮助与 SDK。需要真实 Firefox 的纵向用例仅在 `IPSENAV_FIREFOX` 与 `IPSENAV_GECKODRIVER` 指向可执行文件时运行，否则跳过。默认并发会同时启动多个 Chrome，偶发 `DevToolsActivePort` 超时或崩溃观察超时；`node --test --test-concurrency=4` 较稳定，单文件重跑可以区分偶发与稳定失败。
+全量测试由 `node --test` 启动真实 Chromium，覆盖输入、观察、抽取、指纹、登录态、媒体、扩展、恢复、RPC、Linux 显示与凭据、浏览器模式、配置、帮助与 SDK。需要真实 Firefox 的纵向用例仅在 Linux x64 上且 `IPSENAV_FIREFOX` 与 `IPSENAV_GECKODRIVER` 指向可执行文件时运行，其他平台或未设置时跳过。默认并发会同时启动多个 Chrome，偶发 `DevToolsActivePort` 超时或崩溃观察超时；`node --test --test-concurrency=4` 较稳定，单文件重跑可以区分偶发与稳定失败。
 
 ```bash
 node --test
@@ -175,7 +175,7 @@ ipsenav serve                                                # stdio JSON-RPC
 
 ```bash
 ipsenav observe --url https://www.saucedemo.com/ --profile work
-ipsenav login --profile work --browser   # 可见窗口中登录，只把 cookie 写进 profile
+ipsenav login --profile work --browser   # 可见窗口登录并写入 profile（Chromium 复制 cookie；Linux x64 Firefox 克隆 profile）
 ipsenav vault set saucedemo               # 从标准输入读取凭据，存入系统密钥库
 ipsenav ext install ./my-extension        # 也接受 Web Store ID、.crx 与 .zip
 ipsenav cleanup                           # 清理临时 profile 与系统痕迹

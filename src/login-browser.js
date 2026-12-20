@@ -14,7 +14,7 @@
  * 我们新建的 target，它总落在默认上下文，见 D30），cookie / 缓存 / 历史只在内存，关闭窗口时
  * 上下文被显式销毁；profile 仍是 `profiles/temp/run-*` 一次性目录，关闭时整目录删除
  * （崩溃残留由 `sweepStaleProfiles` 10 分钟后清）。不写用户日常 Chrome、不留历史、不留密码。
- * 本模块只读 cookie；密码框里输入的内容从未经过我们。
+ * Chromium 路径只读 cookie；Firefox 路径克隆并替换目标 profile。两条路径都不读取密码。
  */
 
 import path from 'node:path';
