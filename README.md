@@ -327,7 +327,7 @@ CHANGELOG.md  公开版本变更与升级要点
 
 ## 相关插件
 
-DeepSeek Harness 用户可以通过 [`dsh-plugin-ipsenav-browser`](https://github.com/42ans/dsh-plugin-ipsenav-browser) 直接使用核心。插件 0.13.0 及以后要求 DSH `^0.3.0-rc.3`，提供 14 个工具，其中 `ipsenav_manual` 按需返回面向模型的操作手册；另有一份 `ipsenav` skill 用于显式要求本次任务使用浏览器。安装、升级与用法见[插件仓库 README](https://github.com/42ans/dsh-plugin-ipsenav-browser#readme)。
+DeepSeek Harness 用户可以通过 [`dsh-plugin-ipsenav-browser`](https://github.com/42ans/dsh-plugin-ipsenav-browser) 直接使用核心。已发布的插件 `0.13.0` 要求 DSH `^0.3.0-rc.3`；待发布的 `0.14.0` 适配 DSH `0.4.0-rc.1`，要求 `^0.4.0-rc.1`。两个版本都提供 14 个工具，其中 `ipsenav_manual` 按需返回面向模型的操作手册；另有一份 `ipsenav` skill 用于显式要求本次任务使用浏览器。安装、升级与用法见[插件仓库 README](https://github.com/42ans/dsh-plugin-ipsenav-browser#readme)。
 
 ## 许可证
 
