@@ -8,9 +8,9 @@
 
 按任务组织的完整操作说明见[用户手册](https://github.com/42ans/Ipsenav-browser/blob/main/MANUAL.md)，覆盖基本概念、安装、配置、命令行、stdio JSON-RPC、各动作原语的字段与示例、观察、抽取、登录、扩展、恢复、Firefox 边界、易错点与完整示例。安装后可运行 `ipsenav help` 查看章节目录，运行 `ipsenav help <paramid>` 读取单个章节。
 
-> npm 最新版与 `v0.24.0` 标签仍对应 `0.24.0`，已于 2026-12-20 发布到 npm 与 GitHub Releases；下文的 `0.24.0` 安装包、标签与升级步骤对应当前已发布版本。当前源码版本为待发布的 `0.24.1`，包含共享 profile 主机与发布后修复，尚未发布到 npm、创建标签或 GitHub Release，见 [变更记录](https://github.com/42ans/Ipsenav-browser/blob/main/CHANGELOG.md)。
+> npm 最新版与 `v0.24.0` 标签对应当前已发布的 `0.24.0`，已于 2026-12-20 发布到 npm 与 GitHub Releases；下文的 `0.24.0` 安装包、标签与升级步骤对应这个已发布版本。`main` 与 `package.json` 当前为待发布的 `0.24.1`，包含共享 profile 主机与发布后修复，尚未发布到 npm、创建标签或 GitHub Release，见 [变更记录](https://github.com/42ans/Ipsenav-browser/blob/main/CHANGELOG.md)。
 
-从 `0.24.1` 开始，`ipsenav serve` 打开的命名 profile 由按 Profile 根区分的 profile 主机持有：一个命名 profile 对应一个浏览器，多个 `serve` 进程、多个 DSH 会话可以同时链接它，共享标签页、cookie 与登录态。工具调用在主机内按到达顺序串行执行，结果带 `revision`，写入工具可用 `expectRevision` 检测其他会话的改动；旧 `ref` 在其他会话写入后失效。不同工作区默认的 Profile 根不同，需要跨工作区共享时把 `profileHome` 或 `IPSENAV_PROFILE_HOME` 指向同一目录。空闲策略、链接语义与 RPC 方法见用户手册的 Profile 与 stdio JSON-RPC 章节。
+从 `0.24.1` 起，命名 profile 可以由同一 Profile 根上的多个 `serve` 进程共享；一次性 CLI 会话的行为不变。命名 profile 的持有方式、空闲回收与多客户端协作规则见[共享 Profile 与多客户端](#共享-profile-与多客户端)。
 
 ## 能力
 
@@ -55,10 +55,10 @@ ipsenav shot --url https://example.com --out shot.png
 
 ### 测试
 
-全量测试由 `node --test` 启动真实 Chromium，覆盖输入、观察、抽取、指纹、登录态、媒体、扩展、恢复、RPC、Linux 显示与凭据、浏览器模式、配置、帮助与 SDK。需要真实 Firefox 的纵向用例仅在 Linux x64 上且 `IPSENAV_FIREFOX` 与 `IPSENAV_GECKODRIVER` 指向可执行文件时运行，其他平台或未设置时跳过。默认并发会同时启动多个 Chrome，偶发 `DevToolsActivePort` 超时或崩溃观察超时；`node --test --test-concurrency=4` 较稳定，单文件重跑可以区分偶发与稳定失败。
+全量测试由 `node --test` 启动真实 Chromium，覆盖输入、观察、抽取、指纹、登录态、媒体、扩展、恢复、RPC、Linux 显示与凭据、浏览器模式、配置、帮助、Profile 主机与 SDK。需要真实 Firefox 的纵向用例仅在 Linux x64 上且 `IPSENAV_FIREFOX` 与 `IPSENAV_GECKODRIVER` 指向可执行文件时运行，其他平台或未设置时跳过。默认并发会同时启动多个 Chrome，偶发 `DevToolsActivePort` 超时或崩溃观察超时；与 CI 一样使用 `node --test --test-concurrency=2` 较稳定，单文件重跑可以区分偶发与稳定失败。
 
 ```bash
-node --test
+node --test --test-concurrency=2
 node scripts/self-check.js       # 29 项能力自检，约 30 秒
 node scripts/trace-report.js     # 从页面可观测事件检查输入与痕迹
 node scripts/fingerprint-audit.js
@@ -147,6 +147,8 @@ ipsenav doctor
 ```
 
 0.24.0 的主目录含义与 0.23.0 不同：`IPSENAV_HOME` 现在指向主目录，状态位于其 `.ipsenav/` 子目录。0.23.0 及更早版本中该变量直接指向状态目录，未设置时状态默认位于核心包根目录。升级前需要保留命名 Profile 与登录态时，把旧 Profile 中的命名目录复制到新的 Profile 根，通常为 `<主目录>/.ipsenav/profiles/<名字>/`。旧 `IPSENAV_HOME` 指向状态目录时，把该变量改为希望使用的主目录，并把旧状态目录内容移到新主目录的 `.ipsenav/`；旧目录本身名为 `.ipsenav` 时，也可以直接把变量改为它的父目录。`profileHome` 与 `IPSENAV_PROFILE_HOME` 可以把新核心指向已有的 Profile 目录。升级不会自动搬运 Profile。
+
+`0.24.1` 不改变 Profile 布局、配置字段或状态目录，从 `0.24.0` 升级无需迁移。命名 profile 改由 profile 主机持有后，同一 Profile 根上的多个会话可以同时链接它；一次性 CLI 命令仍直接打开并关闭自己的浏览器。
 
 各版本的用户可见变化见[核心变更记录](https://github.com/42ans/Ipsenav-browser/blob/main/CHANGELOG.md)。
 
@@ -290,6 +292,13 @@ Profile 根按以下优先级确定：
 相对路径按生效主目录解析。Chromium 的命名 profile 保存在 `<Profile 根>/<名字>/`，保存 cookie、localStorage、IndexedDB、缓存与扩展数据；Firefox 的命名 profile 保存在 `<Profile 根>/.firefox/<名字>/`，与 Chromium 目录隔离。一次性 Chromium 会话保存在 `<Profile 根>/temp/run-*`，一次性 Firefox 会话使用同一临时根下的 `ff-run-*`，关闭即删。插件设置里的“默认 Profile”和 `ipsenav_session` 选择的都是名字，不改变 Profile 根。
 
 更改 `IPSENAV_PROFILE_HOME` 或 `profileHome` 不会搬运已有 profile。迁移已有 profile 前需关闭使用它们的会话，再移动所需目录。工作区的 `.ipsenav/` 同时保存可复用脚本与登录态、配置，运行态目录应排除在版本控制、同步与分享范围之外。
+
+### 共享 Profile 与多客户端
+
+- `ipsenav serve` 打开命名 profile 时，核心按 Profile 根的绝对路径找到或唤起 profile 主机；`ipsenav host` 也可以手动运行。主机持有该 profile 唯一的浏览器会话与目录锁，同一 Profile 根上的多个 `serve` 进程、多个 DSH 会话通过本机 IPC 链接它，共享标签页、cookie、登录态与扩展。未指定 profile 的一次性会话仍各自打开浏览器，绕过主机的进程直接打开同一个 profile 会得到 `PROFILE_BUSY`。
+- 同一 profile 的工具调用按到达顺序串行执行；一次 `act` 或一次 `script` 执行是一个不可插入的整体。成功结果顶层带 `revision`；写入类调用可带 `expectRevision`，与当前 revision 不一致时返回 `STALE_REVISION` 且不执行该批步骤。每个链接的 `ref`、快照与 OCR 引用独立保存；其他链接写入后，本链接的旧 `ref` 失效，只读观察不会互相覆盖。
+- `session.close` 只解除当前链接。最后一个链接显式关闭时，浏览器立即关闭并释放锁；`serve` 退出或连接断开只解除链接，浏览器保留到空闲超时后关闭，默认 5 分钟，可用 `IPSENAV_PROFILE_IDLE_MS` 以毫秒调整。只有没有链接客户端时才进入空闲倒计时，仍链接但暂时不操作的会话不会触发回收。主机在不再有连接与 profile 后退出。
+- 不同工作区默认的 Profile 根不同，同名 `work` 是不同 profile；跨工作区共享需要把 `profileHome` 或 `IPSENAV_PROFILE_HOME` 指向同一目录。主机按 profile 串行，不提供标签页级并行或跨调用事务；扩展安装或登录提交导致浏览器重开时，同一 profile 的其他链接会丢失当前页面。
 
 ## 安全声明
 

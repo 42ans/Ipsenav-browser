@@ -4,7 +4,7 @@ export const MANUAL_TEXT = `# Ipsenav 浏览器核心用户手册
 
 本手册说明 \`ipsenav-browser-core\` 的安装、配置、命令行、stdio JSON-RPC、页面操作与排错。手册面向直接使用核心的脚本作者和宿主开发者；DSH 插件通过自己的工具调用核心，工具用法见插件手册。仓库 [README](README.md) 保留项目定位、安装入口与能力概览。
 
-0.24.0 包含 Windows 与 Linux 的 Chromium 后端，以及当前只在 Linux x64 开放的 Firefox 后端；Windows 与其他平台的 Firefox 暂时禁用。0.23.0 及更早的公开发布版本缺少 Linux、Firefox 与分章帮助能力，升级前后的实际行为以 \`ipsenav doctor\` 和 \`ipsenav --help\` 首行输出的版本为准。
+0.24.1 包含 Windows 与 Linux 的 Chromium 后端、当前只在 Linux x64 开放的 Firefox 后端，以及按 Profile 根共享的 profile 主机；Windows 与其他平台的 Firefox 暂时禁用。0.23.0 及更早的公开发布版本缺少 Linux、Firefox 与分章帮助能力，升级前后的实际行为以 \`ipsenav doctor\` 和 \`ipsenav --help\` 首行输出的版本为准。
 
 ## scope · 手册范围与使用方式
 
@@ -44,7 +44,7 @@ export const MANUAL_TEXT = `# Ipsenav 浏览器核心用户手册
 |---|---|
 | 全局安装核心 CLI | \`npm install -g ipsenav-browser-core\` |
 | 不全局安装并运行 | \`npx --yes --package ipsenav-browser-core ipsenav up\` |
-| 安装下载到本机的发布包 | \`npm install -g .\\ipsenav-browser-core-0.24.0.tgz\` |
+| 安装下载到本机的发布包 | \`npm install -g .\\ipsenav-browser-core-<版本>.tgz\` |
 | 从源码安装运行时 | \`node src/cli.js up\` |
 | 安装固定版本 Chromium | \`ipsenav up\` |
 | 下载并解包固定版本 Firefox 与 geckodriver（仅 Linux x64） | \`ipsenav up --firefox\` |
@@ -53,6 +53,8 @@ export const MANUAL_TEXT = `# Ipsenav 浏览器核心用户手册
 | 从本地 Firefox 归档解包（仅 Linux x64） | \`ipsenav up --firefox --from <firefox-归档> --from-driver <geckodriver-归档>\` |
 
 升级核心包使用安装时相同的包管理器更新到新版本。\`IPSENAV_HOME\` 在 0.24.0 表示主目录，状态位于其 \`.ipsenav/\`；0.23.0 及更早版本中该变量直接表示状态目录。需要保留旧命名 Profile 时，在升级前把旧 \`<Profile 根>/<名字>/\` 复制到新的 \`<Profile 根>/<名字>/\`，或在 \`profileHome\`、\`IPSENAV_PROFILE_HOME\` 中指向旧目录。旧 \`IPSENAV_HOME\` 指向状态目录时，改为希望使用的主目录并把旧状态目录内容移到新主目录的 \`.ipsenav/\`；旧目录本身名为 \`.ipsenav\` 时，也可以直接把变量改为它的父目录。升级不自动搬运 Profile。
+
+\`0.24.1\` 不改变 Profile 布局、配置字段或状态目录，从 \`0.24.0\` 升级无需迁移。命名 profile 改由 profile 主机持有后，同一 Profile 根上的多个 \`serve\` 进程可以同时链接它；命令行一次性会话仍直接打开并关闭自己的浏览器。
 
 \`ipsenav up\` 默认从固定来源下载 Chromium，校验 \`runtime.json\` 中的 SHA-256，解压到 \`<状态目录>/cache/chromium/<版本>/<平台>/\`。已经安装且可执行文件存在时复用缓存；当前状态目录缺少安装而核心包根缓存中存在同一固定版本时，也可复用包根缓存。下载与安装失败不会留下半成品。\`--from\` 接受版本匹配的归档，用于离线安装。
 

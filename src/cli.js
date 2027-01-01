@@ -149,6 +149,7 @@ const HELP = `ipsenav ${VERSION} — 给 LLM 的浏览器 I/O 层（MVP）
   IPSENAV_HOME        当前主目录；为空时命令行继承当前工作目录。状态放在 <主目录>/.ipsenav；
                       不可读写时退化到包根 .ipsenav，仍不可读写时退化到系统临时目录 .ipsenav
   IPSENAV_PROFILE_HOME  profile 存储根，优先于 config.json 的 profileHome
+  IPSENAV_PROFILE_IDLE_MS  最后一个链接断开后保留共享 profile 浏览器的时间（毫秒，默认 300000）
   IPSENAV_BROWSER_MODE=system-chrome|chromium|system-firefox|firefox
                        选择浏览器引擎，优先于 config.json 的 browser_mode。
                        Firefox 的两个模式当前仅支持 Linux x64，Windows 暂时禁用。
