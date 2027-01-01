@@ -100,6 +100,7 @@ export async function clearStaleChromeArtifacts(dir) {
 export async function acquireProfileLock(dir, { name } = {}) {
   await mkdir(dir, { recursive: true });
   const lockPath = path.join(dir, LOCK_FILE);
+  const takeoverPath = `${lockPath}.takeover`;
   const startedAt = new Date().toISOString();
   const payload = `${JSON.stringify({
     pid: process.pid,
@@ -118,7 +119,7 @@ export async function acquireProfileLock(dir, { name } = {}) {
       { pid: holder.pid, startedAt: holder.startedAt ?? null, profile: label },
     );
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
     try {
       const handle = await open(lockPath, 'wx');
       await handle.writeFile(payload);
@@ -140,9 +141,43 @@ export async function acquireProfileLock(dir, { name } = {}) {
     const holder = await readProfileLock(dir);
     if (holder && sameHost(holder.host) && isPidAlive(holder.pid)) throw busy(holder);
 
-    // 陈旧锁：主进程已经不在（或锁文件损坏），接管并把 Chrome 的遗留文件一起清掉。
-    await rm(lockPath, { force: true }).catch(() => {});
-    await clearStaleChromeArtifacts(dir);
+    // 陈旧锁：主进程已经不在（或锁文件损坏）。接管前先拿一个短暂的
+    // takeover 锁，避免两个争用者同时把对方刚建好的新锁当成旧锁删掉。
+    let takeover = null;
+    try {
+      takeover = await open(takeoverPath, 'wx');
+    } catch (error) {
+      if (error.code === 'EEXIST') {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        continue; // 另一个争用者正在接管，稍后重读锁
+      }
+      throw new IpsenavError(Codes.CONTAINER_ERROR, `无法创建 profile 接管锁 ${takeoverPath}: ${error.message}`);
+    } finally {
+      // 真正的清理在下面；这里只处理打开失败
+    }
+    try {
+      const current = await readProfileLock(dir);
+      if (current && sameHost(current.host) && isPidAlive(current.pid)) continue; // 别人抢先拿到，下次循环会报告 BUSY
+      await rm(lockPath, { force: true }).catch(() => {});
+      await clearStaleChromeArtifacts(dir);
+      try {
+        const handle = await open(lockPath, 'wx');
+        await handle.writeFile(payload);
+        await handle.close();
+        return {
+          path: lockPath,
+          pid: process.pid,
+          startedAt,
+          release: () => releaseProfileLock(dir),
+        };
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        // 没抢到：回到循环开头重新判断
+      }
+    } finally {
+      await takeover.close().catch(() => {});
+      await rm(takeoverPath, { force: true }).catch(() => {});
+    }
   }
 
   throw new IpsenavError(Codes.PROFILE_BUSY, `profile "${name ?? path.basename(dir)}" 的锁反复争用，请稍后重试`);
@@ -265,7 +300,7 @@ export async function removeProfile(name) {
  * Windows 上 Chrome 退出后文件句柄还会占用一两秒；删登录态必须给足重试窗口，
  * 否则用户会看到 EBUSY 这种没法行动的错误。
  */
-async function rmWithRetry(dir, attempts = 15, delayMs = 200) {
+async function rmWithRetry(dir, attempts = 25, delayMs = 250) {
   for (let i = 0; i < attempts; i += 1) {
     try {
       await rm(dir, { recursive: true, force: true, maxRetries: 2 });

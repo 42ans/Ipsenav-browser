@@ -1,8 +1,15 @@
 # 核心变更记录
 
-本文件记录 `ipsenav-browser-core` 对使用者可见的变化与升级要点。npm 最新版与上一正式版均为 `0.24.0`；`main` 与 `package.json` 当前为待发布的 `0.24.1`，包含发布后修复，见下一节。
+本文件记录 `ipsenav-browser-core` 对使用者可见的变化与升级要点。npm 最新版与上一正式版均为 `0.24.0`；`main` 与 `package.json` 当前为待发布的 `0.24.1`，包含共享 profile 主机与发布后修复，见下一节。
 
 ## 0.24.1 · 2026-12-20（待发布）
+
+### 共享 profile 与多客户端
+
+- `ipsenav serve` 打开的命名 profile 改由按 Profile 根区分的 profile 主机持有：一个命名 profile 对应一个浏览器进程与一份锁，同一主机上的多个 `serve` 进程、多个 DSH 会话可以同时链接同一个 profile，共享标签页、cookie、登录态与扩展。主机在本机 IPC 上监听，`serve` 需要时自动唤起；`ipsenav host` 也可手工运行，`IPSENAV_PROFILE_IDLE_MS` 控制最后一个链接断开后的浏览器保留时间，默认 5 分钟。
+- 链接是成员关系而不是独占：`session.close` 只解除该链接，最后一个链接显式关闭时立即关闭浏览器并释放锁；连接断开或 `serve` 退出后浏览器保留到空闲超时。同名 profile 的浏览器仍由目录锁保证唯一，绕过主机的进程依旧得到 `PROFILE_BUSY`。接管陈旧锁时增加短暂的 takeover 锁，避免两个接管者互删对方刚建立的新锁。
+- 同一 profile 的工具调用在主机内按到达顺序串行执行，一次工具调用及其 `act` 整批步骤是原子的。成功结果顶层带 `revision`，写入工具支持 `expectRevision`，与当前 revision 不一致时返回 `STALE_REVISION`。每个链接的 `ref`、快照与 OCR 引用分别保存；其他会话写入后旧 `ref` 失效，只读观察不会互相覆盖。
+- 新增 RPC `profile.status`、`profile.reopen` 与 `host.info`，`session.open` 可传 `clientId`、`clientLabel`。Chromium 登录提交时若目标 profile 的共享浏览器正在运行，直接向运行中的浏览器写入 cookie，不再启动第二个浏览器；Firefox 提交前会关闭正在运行的 profile 浏览器再替换 profile。
 
 ### 修复
 
@@ -11,9 +18,9 @@
 
 ### 升级须知
 
-- 本次为 `0.24.0` 的补丁修复，不改变命令、配置字段、状态目录或 Profile 布局，从 `0.24.0` 升级无需迁移 Profile。
+- 命名 profile 的共享行为改变了 `serve` 内部的浏览器归属，但不改变命令、配置字段、状态目录、Profile 布局或一次性 profile 的行为，从 `0.24.0` 升级无需迁移 Profile。命令行一次性会话仍直接打开并关闭自己的浏览器。
 - `0.24.1` 尚未发布到 npm，也没有对应的 Git 标签或 GitHub Release；npm 最新版仍为 `0.24.0`。发布后可使用 `npm install -g ipsenav-browser-core@0.24.1` 升级，并运行 `ipsenav doctor` 与 `ipsenav --help` 确认实际版本。
-- DeepSeek Harness 插件 `0.13.0` 的依赖范围 `ipsenav-browser-core@^0.24.0` 已包含 `0.24.1`。待核心补丁版发布后，新安装可按该范围取得新核心；是否更新插件锁文件并发布插件补丁版另行决定。
+- DeepSeek Harness 插件 `0.13.0` 的依赖范围 `ipsenav-browser-core@^0.24.0` 已包含 `0.24.1`。待发布的插件 `0.14.0` 需要核心 `0.24.1` 才能共享 profile 并向模型注入链接状态；对 `0.24.0` 它仍按旧的每 DSH 会话独立浏览器运行。
 
 ## 0.24.0 · 2026-12-20
 

@@ -12,31 +12,26 @@ import { listSecrets, removeSecret, setSecret } from './vault.js';
 import { importLoginState, parseLoginExport } from './login-state.js';
 import { captureLoginCookies, openLoginBrowser, commitFirefoxLoginProfile, cancelFirefoxLoginProfile } from './login-browser.js';
 import { imageMime, imageSize } from './image.js';
+import { connectHost } from './profile-host.js';
 
 const PROTOCOL_VERSION = 1;
 const MAX_SESSIONS = 4;
 
-export async function serve({ input = process.stdin, output = process.stdout } = {}) {
-  const sessions = new Map();
-  /** 正在等待用户登录的内置窗口（`login.begin` 之后、`login.commit` / `login.cancel` 之前）。 */
-  const logins = new Map();
-
-  const send = (message) => {
-    output.write(`${JSON.stringify(message)}\n`);
-  };
-  const respond = (id, result) => send({ jsonrpc: '2.0', id, result });
-  const fail = (id, error) => {
-    const code = error instanceof IpsenavError ? error.code : 'INTERNAL';
-    send({
-      jsonrpc: '2.0',
-      id,
-      error: {
-        code: typeof code === 'string' ? -32000 : -32603,
-        message: error?.message ?? String(error),
-        data: { code, ...(error?.extra ?? {}) },
-      },
-    });
-  };
+/**
+ * 一个 JSON-RPC 核心实例：持有若干浏览器 Session 与登录窗口。
+ * stdio serve 每个进程一个实例；profile 主机每个 profile 一个实例。
+ */
+export function createCore({ sessions = new Map(), logins = new Map() } = {}) {
+  async function closeAll() {
+    for (const entry of [...logins.values()]) {
+      await cancelFirefoxLoginProfile(entry.session).catch(() => {});
+    }
+    logins.clear();
+    for (const session of [...sessions.values()]) {
+      await session.close().catch(() => {});
+    }
+    sessions.clear();
+  }
 
   const handlers = {
     'protocol/version': async () => ({
@@ -46,14 +41,7 @@ export async function serve({ input = process.stdin, output = process.stdout } =
 
     /** 宿主退出前的收尾：关掉所有会话，避免留下孤儿浏览器。 */
     shutdown: async () => {
-      for (const entry of [...logins.values()]) {
-        await cancelFirefoxLoginProfile(entry.session).catch(() => {});
-      }
-      logins.clear();
-      for (const session of [...sessions.values()]) {
-        await session.close().catch(() => {});
-      }
-      sessions.clear();
+      await closeAll();
       return { closed: true };
     },
 
@@ -209,12 +197,24 @@ export async function serve({ input = process.stdin, output = process.stdout } =
         }
       }
 
+      // 共享 profile 的浏览器还开着时，直接把 cookie 写进正在运行的实例，
+      // 不要再启动第二个浏览器抢同一个目录。
+      const running = [...sessions.values()].find(
+        (session) => !session.closed && session.chrome?.profile?.name === entry.profile,
+      );
+      if (running?.engine === 'firefox') {
+        throw new IpsenavError(
+          Codes.UNSUPPORTED,
+          `Firefox profile "${entry.profile}" 的浏览器仍在运行；先关闭该 profile 浏览器，再 commit 登录`,
+        );
+      }
       const result = await importLoginState({
         profile: entry.profile,
         cookies: captured.cookies,
         chromePath: params.chromePath,
         mode: 'headless',
         replace: params.replace === true,
+        ...(running ? { session: running } : {}),
       });
 
       await cancelFirefoxLoginProfile(entry.session).catch(() => {});
@@ -437,6 +437,177 @@ export async function serve({ input = process.stdin, output = process.stdout } =
     },
   };
 
+  async function handle(method, params = {}) {
+    const handler = handlers[method];
+    if (!handler) throw new IpsenavError(Codes.UNSUPPORTED, `未知方法: ${method}`);
+    return handler(params);
+  }
+
+  return { handle, sessions, logins, closeAll };
+}
+
+function requireSession(sessions, sessionId) {
+  const session = sessions.get(sessionId);
+  if (!session) throw new IpsenavError(Codes.INVALID_ARGUMENT, `未知会话: ${sessionId}`);
+  return session;
+}
+
+const HOST_SESSION_METHODS = new Set([
+  'act', 'observe', 'extract', 'events', 'events.subscribe', 'state', 'devtools', 'eval',
+  'session.recover', 'script.add', 'script.remove', 'script.list',
+  'extensions.list', 'extensions.install', 'extensions.remove',
+  'screenshot', 'record.start', 'record.status', 'record.stop',
+]);
+
+const HOST_GLOBAL_METHODS = new Set([
+  'login.begin', 'login.commit', 'login.cancel',
+  'profile.list', 'profile.remove', 'profile.status', 'profile.reopen', 'host.info',
+]);
+
+/**
+ * stdio JSON-RPC 服务：宿主通过管道驱动 Ipsenav。
+ *
+ * 命名 profile 的浏览器由该 profile 的主机持有，本进程只是它的客户端；
+ * 多个 serve 进程可以链接到同一个 profile，共享一个浏览器。没有 profile
+ * 的一次性会话仍由本进程自己持有，行为与旧版一致。
+ */
+export async function serve({ input = process.stdin, output = process.stdout } = {}) {
+  const core = createCore();
+  /** 本 serve 里的会话 id → profile 主机上的链接 id。 */
+  const hostSessions = new Map();
+  let hostPromise = null;
+
+  const getHost = () => {
+    if (!hostPromise) {
+      hostPromise = connectHost().catch((error) => {
+        hostPromise = null;
+        throw error;
+      });
+    }
+    return hostPromise;
+  };
+
+  const send = (message) => {
+    output.write(`${JSON.stringify(message)}\n`);
+  };
+  const respond = (id, result) => send({ jsonrpc: '2.0', id, result });
+  const fail = (id, error) => {
+    const code = error instanceof IpsenavError ? error.code : (error?.code && typeof error.code === 'string' ? error.code : 'INTERNAL');
+    send({
+      jsonrpc: '2.0',
+      id,
+      error: {
+        code: typeof code === 'string' ? -32000 : -32603,
+        message: error?.message ?? String(error),
+        data: { code, ...(error?.extra ?? {}) },
+      },
+    });
+  };
+
+  async function handle(method, params = {}) {
+    if (method === 'session.open') {
+      if (params.profile) {
+        let lastError = null;
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            const host = await getHost();
+            const result = await host.call('profile.attach', { ...params });
+            hostSessions.set(result.sessionId, {
+              attachmentId: result.sessionId,
+              profile: normalizeProfileName(params.profile),
+              clientId: params.clientId ?? null,
+            });
+            return result;
+          } catch (error) {
+            lastError = error;
+            if (error?.code === 'HOST_DISCONNECTED' || error?.code === 'HOST_UNAVAILABLE') {
+              hostPromise = null;
+              await new Promise((resolve) => setTimeout(resolve, 100));
+              continue;
+            }
+            throw error;
+          }
+        }
+        throw lastError;
+      }
+      return core.handle(method, params);
+    }
+
+    if (method === 'session.close') {
+      const entry = hostSessions.get(params.sessionId);
+      if (entry) {
+        hostSessions.delete(params.sessionId);
+        const host = await getHost();
+        try {
+          return await host.call('session.close', { sessionId: entry.attachmentId });
+        } catch (error) {
+          if (error?.code === 'HOST_DISCONNECTED') hostPromise = null;
+          throw error;
+        }
+      }
+      return core.handle(method, params);
+    }
+
+    if (method === 'shutdown') {
+      await detachHostSessions();
+      return core.handle('shutdown', params);
+    }
+
+    if (method === 'session.list') {
+      const local = await core.handle(method, params);
+      return {
+        sessions: [
+          ...(local.sessions ?? []),
+          ...[...hostSessions.values()].map((entry) => ({
+            sessionId: entry.attachmentId,
+            profile: entry.profile,
+            closed: false,
+            alive: true,
+            clientId: entry.clientId,
+          })),
+        ],
+      };
+    }
+
+    if (HOST_SESSION_METHODS.has(method) && hostSessions.has(params.sessionId)) {
+      const entry = hostSessions.get(params.sessionId);
+      const host = await getHost();
+      try {
+        return await host.call(method, { ...params, sessionId: entry.attachmentId });
+      } catch (error) {
+        if (error?.code === 'HOST_DISCONNECTED') hostPromise = null;
+        throw error;
+      }
+    }
+
+    if (HOST_GLOBAL_METHODS.has(method)) {
+      const host = await getHost();
+      try {
+        return await host.call(method, params);
+      } catch (error) {
+        if (error?.code === 'HOST_DISCONNECTED') hostPromise = null;
+        throw error;
+      }
+    }
+
+    return core.handle(method, params);
+  }
+
+  /** 隐式脱离：浏览器属于 profile，不会因为一个 serve 结束就被关掉。 */
+  async function detachHostSessions() {
+    if (hostPromise) {
+      try {
+        const host = await hostPromise;
+        for (const entry of hostSessions.values()) {
+          await host.call('profile.detach', { sessionId: entry.attachmentId }).catch(() => {});
+        }
+      } catch {
+        // 主机可能已经不在了
+      }
+    }
+    hostSessions.clear();
+  }
+
   const rl = readline.createInterface({ input, crlfDelay: Infinity });
 
   for await (const line of rl) {
@@ -452,33 +623,23 @@ export async function serve({ input = process.stdin, output = process.stdout } =
     }
 
     const { id, method, params } = message;
-    const handler = handlers[method];
-    if (!handler) {
-      fail(id, new IpsenavError(Codes.UNSUPPORTED, `未知方法: ${method}`));
-      continue;
-    }
-
     try {
-      const result = await handler(params);
+      const result = await handle(method, params ?? {});
       respond(id, result);
     } catch (error) {
       fail(id, error);
     }
   }
 
-  // 输入结束：收掉全部会话与还没提交的登录窗口
-  for (const entry of logins.values()) {
-    await entry.session.close().catch(() => {});
+  // 输入结束：只解除本 serve 的链接，并收掉本进程自己的临时会话。
+  await detachHostSessions();
+  if (hostPromise) {
+    try {
+      const host = await hostPromise;
+      host.close();
+    } catch {
+      // ignore
+    }
   }
-  logins.clear();
-  for (const session of sessions.values()) {
-    await session.close().catch(() => {});
-  }
-  sessions.clear();
-}
-
-function requireSession(sessions, sessionId) {
-  const session = sessions.get(sessionId);
-  if (!session) throw new IpsenavError(Codes.INVALID_ARGUMENT, `未知会话: ${sessionId}`);
-  return session;
+  await core.closeAll();
 }

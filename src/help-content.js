@@ -22,7 +22,7 @@ export const MANUAL_TEXT = `# Ipsenav 浏览器核心用户手册
 | 浏览器后端 | 当前会话实际驱动的浏览器与自动化协议，取值为 Chromium 系或 Firefox | 后端在进程启动时选择，能力与部分字段存在差异 |
 | 运行时 | 固定版本 Chromium，或固定版本 Firefox 与 geckodriver，位于状态目录的缓存中 | \`ipsenav up\` 与 \`ipsenav up --firefox\` 分别下载解包 |
 | 主目录 | 核心保存状态的基准目录，来源包括 \`IPSENAV_HOME\`、当前工作目录与退化目录 | 状态位于 \`<主目录>/.ipsenav/\` |
-| Profile | 浏览器用户数据目录。一次性 profile 在会话关闭时删除，命名 profile 跨会话保留 | 登录态、扩展数据与站点存储跟随 profile |
+| Profile | 浏览器身份与用户数据的抽象。一个命名 profile 对应一个由核心持有的浏览器；一次性 profile 在会话关闭时删除 | 多个会话可以链接同一个命名 profile；登录态、扩展数据与站点存储跟随 profile |
 | 会话 | 一个浏览器进程及其页面的控制单元，由 CLI 命令或 RPC 的 \`sessionId\` 标识 | CLI 每次调用创建新会话，RPC 可保持多个会话 |
 | 显示模式 | 浏览器窗口的呈现方式，取值为 \`isolated\`、\`visible\` 或 \`headless\` | 默认隔离模式使用有头内核与私有显示环境 |
 | \`ref\` | 一次观察为节点分配的临时引用，形如 \`e3\` | 每次观察替换旧引用，页面变化后也可能失效 |
@@ -34,7 +34,7 @@ export const MANUAL_TEXT = `# Ipsenav 浏览器核心用户手册
 | 诊断计数 | 当前会话累计的控制台错误、未捕获异常、CSP 违规与失败网络请求数量 | \`devtools\` 的 \`clear\` 清零，\`assert\` 可检查上限 |
 | 崩溃恢复 | 浏览器进程或连接丢失后，在同一 profile 上重建浏览器并回到先前 URL | 恢复不执行尚未执行或执行到一半的步骤 |
 
-核心有两种长期使用方式。命令行适合一次性任务，每个带浏览器的命令自行打开和关闭会话，页面状态通过命名 profile 保留。宿主通过 \`ipsenav serve\` 使用 NDJSON 管道，一个进程可以保持多个会话、多个标签页、事件增量与录屏状态。
+核心有两种长期使用方式。命令行适合一次性任务，每个带浏览器的命令自行打开和关闭会话，页面状态通过命名 profile 保留。宿主通过 \`ipsenav serve\` 使用 NDJSON 管道，一个进程可以保持多个会话、多个标签页、事件增量与录屏状态。\`serve\` 打开的命名 profile 由该 profile 对应的 profile 主机持有，多个 \`serve\` 进程可以同时链接同一个 profile 并共享同一个浏览器。
 
 ## install · 安装与运行时
 
@@ -114,7 +114,9 @@ Profile 根按以下优先级确定：
 
 相对路径按生效主目录解析。Chromium 命名 profile 位于 \`<Profile 根>/<名字>/\`，一次性会话位于 \`<Profile 根>/temp/run-*\`，关闭即删。Firefox 命名 profile 位于 \`<Profile 根>/.firefox/<名字>/\`，一次性会话位于 \`<Profile 根>/temp/ff-run-*\`。两套目录彼此隔离，Chromium profile 不能直接交给 Firefox 后端使用。
 
-Profile 名字先去除首尾空白并转为小写，必须以小写字母或数字开头，只包含小写字母、数字、点、下划线与短横线，最长 32 位。\`temp\` 与 \`run-\` 开头是保留名。同一个命名 profile 同时只允许一个存活进程使用；第二个进程得到 \`PROFILE_BUSY\`，错误包含占用进程 PID 与开始时间。锁来自同一主机且 PID 已退出或锁文件损坏时，下一次获取会自动接管并清理遗留的 \`SingletonLock\`、\`DevToolsActivePort\` 等文件。其他主机的锁不按本机 PID 判断。
+Profile 名字先去除首尾空白并转为小写，必须以小写字母或数字开头，只包含小写字母、数字、点、下划线与短横线，最长 32 位。\`temp\` 与 \`run-\` 开头是保留名。同一个命名 profile 的浏览器与目录锁由一个 profile 主机持有；同一 Profile 根上的多个 \`serve\` 进程通过本机 IPC 链接到该主机，共享同一个浏览器，不再各自报 \`PROFILE_BUSY\`。绕过主机直接打开同一个 profile 的进程仍会得到 \`PROFILE_BUSY\`，错误包含占用进程 PID 与开始时间。锁来自同一主机且 PID 已退出或锁文件损坏时，下一次获取会自动接管并清理遗留的 \`SingletonLock\`、\`DevToolsActivePort\` 等文件。其他主机的锁不按本机 PID 判断。
+
+profile 主机以 Profile 根的绝对路径区分。不同工作区默认的 \`<工作区>/.ipsenav/profiles\` 是不同的 Profile 根，同名 \`work\` 也对应不同 profile；需要跨工作区共享时，把 \`profileHome\` 或 \`IPSENAV_PROFILE_HOME\` 指向同一目录。链接是成员关系而非独占：\`session.close\` 只解除该调用的链接；最后一个链接显式关闭时浏览器立即关闭并释放锁，链接断开或 \`serve\` 退出后浏览器保留一段时间供其他会话继续使用，默认 5 分钟，可用 \`IPSENAV_PROFILE_IDLE_MS\` 调整，到期后关闭浏览器并释放锁。
 
 \`ipsenav profile list\` 与 RPC \`profile.list\` 列出 Chromium 与 Firefox 两类命名 profile，条目包含名字、路径、最后使用时间、占用状态与锁信息；Firefox 条目带 \`engine:"firefox"\`。\`ipsenav profile rm <名字>\` 与 RPC \`profile.remove\` 只删除 Chromium 命名 profile，占用时拒绝。Firefox profile 需要先关闭相关会话，再删除 \`<Profile 根>/.firefox/<名字>/\`。修改 Profile 根不会搬运已有目录；迁移前需要关闭占用该配置的会话并移动目录。
 
@@ -215,6 +217,7 @@ ipsenav --help
 | \`vault\` | 管理凭据条目 | 子命令 \`set\`、\`list\`、\`rm\` |
 | \`ext\` | 管理 Chromium 扩展缓存 | 子命令 \`install\`、\`list\`、\`remove\` |
 | \`profile\` | 管理命名 profile | 子命令 \`list\`、\`rm\` |
+| \`host\` | 运行当前 Profile 根的共享 profile 主机 | 通常由 \`serve\` 自动唤起，不需要手工启动 |
 | \`cleanup\` | 清理临时残留 | 不删除命名 profile、配置、运行时与凭据 |
 
 通用选项如下。各命令只读取自己支持的字段，其余字段不参与该命令的行为。
@@ -260,7 +263,7 @@ ipsenav act --url https://example.com --file steps.json --json
 
 ## rpc · stdio JSON-RPC
 
-\`ipsenav serve\` 从标准输入读取 NDJSON，每行一条 JSON-RPC 2.0 消息，响应写入标准输出。空行被忽略。调用方按 \`id\` 匹配异步响应；服务按输入顺序处理请求，长动作会占用后续请求的处理时间。
+\`ipsenav serve\` 从标准输入读取 NDJSON，每行一条 JSON-RPC 2.0 消息，响应写入标准输出。空行被忽略。调用方按 \`id\` 匹配异步响应；服务按输入顺序处理请求，长动作会占用后续请求的处理时间。命名 profile 的调用由 profile 主机按到达顺序串行执行，每次工具调用是原子的；\`act\` 的整批步骤与 \`script\` 的一次执行不会被其他会话插入。
 
 \`\`\`json
 {"jsonrpc":"2.0","id":1,"method":"session.open","params":{"url":"https://example.com","width":1280,"height":800}}
@@ -285,7 +288,7 @@ ipsenav act --url https://example.com --file steps.json --json
 | 方法 | 参数 | 返回 |
 |---|---|---|
 | \`protocol/version\` | 无 | \`protocolVersion:1\` 与能力列表 \`act\`、\`observe\`、\`extract\`、\`state\`、\`screenshot\`、\`record\`、\`events\`、\`recover\`、\`login\` |
-| \`session.open\` | 字段见下表，均可选 | \`sessionId\`、\`browser\`、\`viewport\`、\`mode\`、\`desktop\`、\`profile\`、\`recoverable\`、\`extensionRuntime\`、\`extensions\` |
+| \`session.open\` | 字段见下表，均可选 | \`sessionId\`、\`browser\`、\`viewport\`、\`mode\`、\`desktop\`、\`profile\`、\`recoverable\`、\`extensionRuntime\`、\`extensions\`；命名 profile 另带 \`revision\` 与 \`profileStatus\` |
 | \`session.list\` | 无 | 每个会话的 \`sessionId\`、\`closed\`、\`alive\` 与 \`recoveries\` |
 | \`session.recover\` | \`sessionId\`，可选 \`url\` | 恢复摘要；浏览器仍存活时返回 \`alreadyAlive:true\` |
 | \`session.close\` | \`sessionId\` | \`{closed:true}\`，并删除一次性 profile |
@@ -305,8 +308,9 @@ ipsenav act --url https://example.com --file steps.json --json
 | \`extensionRuntime\` | \`false\` | 允许运行时安装与卸载 Chromium 扩展 |
 | \`allowUntrustedExtensions\` | \`false\` | 允许从任意 HTTP 或 HTTPS 地址安装扩展 |
 | \`chromeVersion\` | 自动解析 | 供宿主传递的版本字段，核心按运行时解析结果启动 |
+| \`clientId\`、\`clientLabel\` | 自动生成 | 命名 profile 的客户端身份；同一 \`clientId\` 重连时替换旧链接 |
 
-RPC 没有单独的后端字段，后端由进程配置决定。Firefox 后端不接受 \`extensions\` 启动数组，扩展通过 \`extensions.install\` 安装。\`session.open\` 的 \`desktop\`、\`profile\` 与扩展来源摘要用于诊断实际启动结果。
+RPC 没有单独的后端字段，后端由进程配置决定。Firefox 后端不接受 \`extensions\` 启动数组，扩展通过 \`extensions.install\` 安装。\`session.open\` 的 \`desktop\`、\`profile\` 与扩展来源摘要用于诊断实际启动结果。命名 profile 的 \`sessionId\` 是该 serve 在 profile 主机上的链接 id；多个 serve 可以链接同一个 profile，注册相同 \`clientId\` 时旧链接被替换。每个成功的工具结果顶层带 \`revision\`，写入工具还可传 \`expectRevision\`：与当前 revision 不一致时以 \`STALE_REVISION\` 拒绝并附当前 revision，模型应重新观察后再操作。其他会话的写入会让本会话旧的 \`ref\` 失效；只读观察不会互相覆盖引用。
 
 ### 页面操作方法
 
@@ -334,6 +338,9 @@ RPC 没有单独的后端字段，后端由进程配置决定。Firefox 后端�
 |---|---|---|
 | \`profile.list\` | 无 | 列出命名 profile |
 | \`profile.remove\` | \`name\` | 删除 Chromium 命名 profile |
+| \`profile.status\` | \`profile\`，可选 \`clientId\`、\`refresh\` | 返回该 profile 的浏览器状态、链接会话、revision 与最近写入；\`refresh:true\` 时刷新标签页 |
+| \`profile.reopen\` | \`profile\`，以及 \`extensionRuntime\` 等启动选项 | 以新的启动选项重开共享浏览器并恢复已安装扩展 |
+| \`host.info\` | 无 | 返回 profile 主机进程、端点、空闲策略与各 profile 摘要 |
 | \`profile.importCookies\` | \`profile\`、\`text\` 或 \`cookies\`、\`replace\`、\`chromePath\`、\`mode\` | 将扩展导出文本或 cookie 数组导入持久 profile |
 | \`login.begin\` | \`profile\`，可选 \`url\`、\`width\`、\`height\`、\`chromePath\`、\`mode\` | 打开登录窗口并返回 \`loginId\` |
 | \`login.commit\` | \`loginId\`，Chromium 可选 \`replace\`、\`chromePath\` | 捕获 cookie 写入 profile |

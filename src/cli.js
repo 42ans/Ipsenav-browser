@@ -27,6 +27,7 @@ if (rawArgs[0] === 'help') {
 } else {
 const { Session } = await import('./session.js');
 const { serve } = await import('./server.js');
+const { runHostCli } = await import('./profile-host.js');
 const { findChrome, automationFlagActive, resolveLaunchMode } = await import('./chrome.js');
 const { DESKTOP_SCRIPT } = await import('./desktop.js');
 const { displayHostSupport } = await import('./display.js');
@@ -78,6 +79,7 @@ const HELP = `ipsenav ${VERSION} — 给 LLM 的浏览器 I/O 层（MVP）
   ipsenav doctor                   打印环境、运行时来源与能力
   ipsenav demo [--headless|--headed] [--out <dir>]
   ipsenav serve [--stdio]          以 stdio JSON-RPC 服务宿主
+  ipsenav host                    启动当前 profile 根的共享 profile 主机（serve 会自动唤起）
   ipsenav act --url <url> --file <steps.json> [--headless|--headed] [--json]
   ipsenav observe --url <url> [--headless|--headed] [--level outline|focus|cursor|semantic|brief|ocr|thumb|region]
                                   [--focus <regex|json>] [--task <问题>] [--limit 20] [--offset 0] [--depth 0]
@@ -259,6 +261,8 @@ async function main() {
       return cmdDemo({ mode, out: values.out, chromePath, extensions, extensionRuntime, profile });
     case 'serve':
       return serve({});
+    case 'host':
+      return runHostCli();
     case 'act':
       return cmdAct({ url: values.url, file: values.file, mode, json: values.json, chromePath, extensions, extensionRuntime, profile });
     case 'observe':

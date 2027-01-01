@@ -8,7 +8,9 @@
 
 按任务组织的完整操作说明见[用户手册](https://github.com/42ans/Ipsenav-browser/blob/main/MANUAL.md)，覆盖基本概念、安装、配置、命令行、stdio JSON-RPC、各动作原语的字段与示例、观察、抽取、登录、扩展、恢复、Firefox 边界、易错点与完整示例。安装后可运行 `ipsenav help` 查看章节目录，运行 `ipsenav help <paramid>` 读取单个章节。
 
-> npm 最新版与 `v0.24.0` 标签仍对应 `0.24.0`，已于 2026-12-20 发布到 npm 与 GitHub Releases；下文的 `0.24.0` 安装包、标签与升级步骤对应当前已发布版本。当前源码版本为待发布的 `0.24.1`，包含两项发布后修复，尚未发布到 npm、创建标签或 GitHub Release，见 [变更记录](https://github.com/42ans/Ipsenav-browser/blob/main/CHANGELOG.md)。
+> npm 最新版与 `v0.24.0` 标签仍对应 `0.24.0`，已于 2026-12-20 发布到 npm 与 GitHub Releases；下文的 `0.24.0` 安装包、标签与升级步骤对应当前已发布版本。当前源码版本为待发布的 `0.24.1`，包含共享 profile 主机与发布后修复，尚未发布到 npm、创建标签或 GitHub Release，见 [变更记录](https://github.com/42ans/Ipsenav-browser/blob/main/CHANGELOG.md)。
+
+从 `0.24.1` 开始，`ipsenav serve` 打开的命名 profile 由按 Profile 根区分的 profile 主机持有：一个命名 profile 对应一个浏览器，多个 `serve` 进程、多个 DSH 会话可以同时链接它，共享标签页、cookie 与登录态。工具调用在主机内按到达顺序串行执行，结果带 `revision`，写入工具可用 `expectRevision` 检测其他会话的改动；旧 `ref` 在其他会话写入后失效。不同工作区默认的 Profile 根不同，需要跨工作区共享时把 `profileHome` 或 `IPSENAV_PROFILE_HOME` 指向同一目录。空闲策略、链接语义与 RPC 方法见用户手册的 Profile 与 stdio JSON-RPC 章节。
 
 ## 能力
 
@@ -327,7 +329,7 @@ CHANGELOG.md  公开版本变更与升级要点
 
 ## 相关插件
 
-DeepSeek Harness 用户可以通过 [`dsh-plugin-ipsenav-browser`](https://github.com/42ans/dsh-plugin-ipsenav-browser) 直接使用核心。已发布的插件 `0.13.0` 要求 DSH `^0.3.0-rc.3`；待发布的 `0.14.0` 适配 DSH `0.4.0-rc.1`，要求 `^0.4.0-rc.1`。两个版本都提供 14 个工具，其中 `ipsenav_manual` 按需返回面向模型的操作手册；另有一份 `ipsenav` skill 用于显式要求本次任务使用浏览器。安装、升级与用法见[插件仓库 README](https://github.com/42ans/dsh-plugin-ipsenav-browser#readme)。
+DeepSeek Harness 用户可以通过 [`dsh-plugin-ipsenav-browser`](https://github.com/42ans/dsh-plugin-ipsenav-browser) 直接使用核心。已发布的插件 `0.13.0` 要求 DSH `^0.3.0-rc.3`；待发布的 `0.14.0` 适配 DSH `0.4.0-rc.1`，要求 `^0.4.0-rc.1`，并依赖核心 `0.24.1` 使用共享 profile 主机、会话链接状态注入与 `expectRevision`。两个版本都提供 14 个工具，其中 `ipsenav_manual` 按需返回面向模型的操作手册；另有一份 `ipsenav` skill 用于显式要求本次任务使用浏览器。安装、升级与用法见[插件仓库 README](https://github.com/42ans/dsh-plugin-ipsenav-browser#readme)。
 
 ## 许可证
 

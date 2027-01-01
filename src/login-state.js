@@ -211,16 +211,18 @@ export function parseLoginExport(text) {
  * 没有过期时间的 session cookie 会被改成 30 天后过期（`sessionConverted` 计数），
  * 否则浏览器一关就丢，导入等于白做。
  *
- * @param {{profile: string, cookies: object[], chromePath?: string, mode?: string, replace?: boolean}} options
+ * @param {{profile: string, cookies: object[], chromePath?: string, mode?: string, replace?: boolean, session?: object}} options
  * @returns {Promise<{profile: string, imported: number, accepted: number, verified: number,
  *   domains: number, batches: number, sessionConverted: number, replaced: boolean, durationMs: number}>}
  */
-export async function importLoginState({ profile, cookies, chromePath, mode = 'headless', replace = false }) {
+export async function importLoginState({ profile, cookies, chromePath, mode = 'headless', replace = false, session: existing = null }) {
   if (!profile) reject('login 需要 --profile <name>');
   if (!Array.isArray(cookies) || cookies.length === 0) reject('没有可导入的 cookie');
 
   const startedAt = Date.now();
-  const session = await Session.open({ profile, mode, chromePath, recover: false });
+  // 共享 profile 的浏览器已经开着时，直接写进运行中的实例，不再抢目录锁。
+  const session = existing ?? await Session.open({ profile, mode, chromePath, recover: false });
+  const owned = !existing;
   try {
     if (session.engine === 'firefox') {
       return await importFirefoxLoginState({ session, profile, cookies, replace, startedAt });
@@ -276,7 +278,7 @@ export async function importLoginState({ profile, cookies, chromePath, mode = 'h
       durationMs: Date.now() - startedAt,
     };
   } finally {
-    await session.close().catch(() => {});
+    if (owned) await session.close().catch(() => {});
   }
 }
 
