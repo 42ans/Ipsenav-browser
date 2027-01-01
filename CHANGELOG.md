@@ -1,8 +1,8 @@
 # 核心变更记录
 
-本文件记录 `ipsenav-browser-core` 对使用者可见的变化与升级要点。npm 最新版与上一正式版均为 `0.24.0`；`main` 与 `package.json` 当前为待发布的 `0.24.1`，包含共享 profile 主机与发布后修复，见下一节。
+本文件记录 `ipsenav-browser-core` 对使用者可见的变化与升级要点。npm 最新版为 `0.24.1`，上一正式版为 `0.24.0`；`main` 与 `package.json` 当前为 `0.24.1`，包含共享 profile 主机与发布后修复，见下一节。
 
-## 0.24.1 · 2027-01-01（待发布）
+## 0.24.1 · 2027-01-01
 
 ### 共享 profile 与多客户端
 
@@ -19,8 +19,8 @@
 ### 升级须知
 
 - 命名 profile 的共享行为改变了 `serve` 内部的浏览器归属，但不改变命令、配置字段、状态目录、Profile 布局或一次性 profile 的行为，从 `0.24.0` 升级无需迁移 Profile。命令行一次性会话仍直接打开并关闭自己的浏览器。
-- `0.24.1` 尚未发布到 npm，也没有对应的 Git 标签或 GitHub Release；npm 最新版仍为 `0.24.0`。发布后可使用 `npm install -g ipsenav-browser-core@0.24.1` 升级，并运行 `ipsenav doctor` 与 `ipsenav --help` 确认实际版本。
-- DeepSeek Harness 插件 `0.13.0` 的依赖范围 `ipsenav-browser-core@^0.24.0` 已包含 `0.24.1`。待发布的插件 `0.14.0` 需要核心 `0.24.1` 才能共享 profile 并向模型注入链接状态；对 `0.24.0` 它仍按旧的每 DSH 会话独立浏览器运行。
+- `0.24.1` 已发布到 npm 与 GitHub Releases；可使用 `npm install -g ipsenav-browser-core@0.24.1` 升级，并运行 `ipsenav doctor` 与 `ipsenav --help` 确认实际版本。
+- DeepSeek Harness 插件 `0.14.0` 依赖核心 `ipsenav-browser-core@^0.24.1`，使用共享 profile 主机、会话链接状态注入与 `expectRevision`。较早的插件 `0.13.0` 依赖 `^0.24.0`，在核心 `0.24.1` 上仍按每 DSH 会话独立浏览器运行。
 
 ## 0.24.0 · 2026-12-20
 

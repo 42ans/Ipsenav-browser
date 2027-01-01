@@ -8,7 +8,7 @@
 
 按任务组织的完整操作说明见[用户手册](https://github.com/42ans/Ipsenav-browser/blob/main/MANUAL.md)，覆盖基本概念、安装、配置、命令行、stdio JSON-RPC、各动作原语的字段与示例、观察、抽取、登录、扩展、恢复、Firefox 边界、易错点与完整示例。安装后可运行 `ipsenav help` 查看章节目录，运行 `ipsenav help <paramid>` 读取单个章节。
 
-> npm 最新版与 `v0.24.0` 标签对应当前已发布的 `0.24.0`，已于 2026-12-20 发布到 npm 与 GitHub Releases；下文的 `0.24.0` 安装包、标签与升级步骤对应这个已发布版本。`main` 与 `package.json` 当前为待发布的 `0.24.1`，包含共享 profile 主机与发布后修复，尚未发布到 npm、创建标签或 GitHub Release，见 [变更记录](https://github.com/42ans/Ipsenav-browser/blob/main/CHANGELOG.md)。
+当前版本 `0.24.1` 已于 2027-01-01 发布到 npm 与 GitHub Releases；下文的安装包、标签与升级步骤对应当前版本。版本变化与升级要点见 [变更记录](https://github.com/42ans/Ipsenav-browser/blob/main/CHANGELOG.md)。
 
 从 `0.24.1` 起，命名 profile 可以由同一 Profile 根上的多个 `serve` 进程共享；一次性 CLI 会话的行为不变。命名 profile 的持有方式、空闲回收与多客户端协作规则见[共享 Profile 与多客户端](#共享-profile-与多客户端)。
 
@@ -92,19 +92,19 @@ npx --yes --package ipsenav-browser-core ipsenav observe --url https://example.c
 
 ### 方式三：安装 GitHub Release 包
 
-离线分发、内网镜像或固定某次构建时，从 [GitHub Releases](https://github.com/42ans/Ipsenav-browser/releases) 下载对应版本的 `ipsenav-browser-core-<版本>.tgz`，再安装。`0.24.0` 的发布包名是 `ipsenav-browser-core-0.24.0.tgz`。
+离线分发、内网镜像或固定某次构建时，从 [GitHub Releases](https://github.com/42ans/Ipsenav-browser/releases) 下载对应版本的 `ipsenav-browser-core-<版本>.tgz`，再安装。`0.24.1` 的发布包名是 `ipsenav-browser-core-0.24.1.tgz`。
 
 全局安装下载到本机的包：
 
 ```bash
-npm install -g .\ipsenav-browser-core-0.24.0.tgz
+npm install -g .\ipsenav-browser-core-0.24.1.tgz
 ipsenav up
 ```
 
 也可以把 `.tgz` 放到项目依赖中：
 
 ```bash
-npm install ./ipsenav-browser-core-0.24.0.tgz
+npm install ./ipsenav-browser-core-0.24.1.tgz
 npx ipsenav up
 npx ipsenav doctor
 ```
@@ -338,7 +338,7 @@ CHANGELOG.md  公开版本变更与升级要点
 
 ## 相关插件
 
-DeepSeek Harness 用户可以通过 [`dsh-plugin-ipsenav-browser`](https://github.com/42ans/dsh-plugin-ipsenav-browser) 直接使用核心。已发布的插件 `0.13.0` 要求 DSH `^0.3.0-rc.3`；待发布的 `0.14.0` 适配 DSH `0.4.0-rc.1`，要求 `^0.4.0-rc.1`，并依赖核心 `0.24.1` 使用共享 profile 主机、会话链接状态注入与 `expectRevision`。两个版本都提供 14 个工具，其中 `ipsenav_manual` 按需返回面向模型的操作手册；另有一份 `ipsenav` skill 用于显式要求本次任务使用浏览器。安装、升级与用法见[插件仓库 README](https://github.com/42ans/dsh-plugin-ipsenav-browser#readme)。
+DeepSeek Harness 用户可以通过 [`dsh-plugin-ipsenav-browser`](https://github.com/42ans/dsh-plugin-ipsenav-browser) 直接使用核心。当前插件 `0.14.0` 要求 DSH `^0.4.0-rc.1`，依赖核心 `0.24.1`，使用共享 profile 主机、会话链接状态注入与 `expectRevision`；较早的插件 `0.13.0` 要求 DSH `^0.3.0-rc.3`，在核心 `0.24.1` 上仍按每 DSH 会话独立浏览器运行。两个版本都提供 14 个工具，其中 `ipsenav_manual` 按需返回面向模型的操作手册；另有一份 `ipsenav` skill 用于显式要求本次任务使用浏览器。安装、升级与用法见[插件仓库 README](https://github.com/42ans/dsh-plugin-ipsenav-browser#readme)。
 
 ## 许可证
 
